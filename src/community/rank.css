@@ -275,3 +275,11 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 }
 
 .tbRanks .rkTitle[data-long=true] strong{font-size:clamp(14px,1.32cqw,20px);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+
+/* Leave the podium art and metric type unchanged. */
+.rankDialog .tbRanks .rkActions svg,.rankDialog .tbRanks .rkGo svg{width:1em;height:1em;max-width:19px;max-height:19px}
+.rankDialog .tbRanks .rkShield{scale:.74;transform-origin:center}
+.rankDialog .tbRanks .rkEntry:not([data-tier="line"]) .rkPlace{scale:.8}
+.rankDialog .dialogHead .rkBrand .mark{font-size:.77em}
+.rankDialog #closeModal svg{width:20px;height:20px}
+

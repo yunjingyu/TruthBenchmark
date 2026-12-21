@@ -1,13 +1,15 @@
+import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
 import {baseURL,projectProfiles,profileOptions,saveProfile} from './profiles'
-import {t,esc as h,dialog,modal,toast,icon,mark,opt} from './ui'
+import {ko,t,esc as h,dialog,modal,toast,icon,mark,workspaceTabs,opt} from './ui'
 import {defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
 import {single,compare,row} from './performanceView'
 import {exportPerf} from './performanceExport'
 
 const key='truth-performance-options-v1',choice='truth-performance-first'
 const current=(s:Session)=>hubMode?'local':s.board.projectId||'local'
+const recentEndpoints=new Map<string,string>()
 let hubMode=false
 let busy=false
 export const perfBusy=()=>busy
@@ -15,7 +17,7 @@ const field=(sel:string)=>modal().querySelector<HTMLInputElement>(sel)!
 function ask():Promise<string>{
  const auto=localStorage.getItem(choice)
  if(auto==='run'||auto==='skip')return Promise.resolve(auto)
- dialog('Truth Performance','<div class="padded stack"><strong>'+t('추론 성능을 먼저 측정할까요?','Measure performance first?')+'</strong><p>'+t('선택한 성능 측정이 끝나면 같은 서버에서 Truth 200을 시작합니다.','Truth 200 starts on the same server after measurement.')+'</p><label class="check"><input type="checkbox" id="pfremember">'+t('다음부터 이 선택 기억','Remember this choice')+'</label><div class="flow"><button id="pfskip">'+t('바로 시작','Skip')+'</button><button id="pffirst" class="primary">'+t('측정 후 시작','Measure first')+'</button></div></div>','small')
+ dialog('Truth Performance','<div class="padded stack"><strong>'+t('추론 성능을 먼저 측정할까요?','Measure performance first?')+'</strong><p>'+t('선택한 성능 측정이 끝나면 같은 서버에서 Truth Benchmark를 시작합니다.','Truth Benchmark starts on the same server after measurement.')+'</p><label class="check"><input type="checkbox" id="pfremember">'+t('다음부터 이 선택 기억','Remember this choice')+'</label><div class="flow"><button id="pfskip">'+t('바로 시작','Skip')+'</button><button id="pffirst" class="primary">'+t('측정 후 시작','Measure first')+'</button></div></div>','small')
  return new Promise(resolve=>{
   let v='cancel'
   modal().addEventListener('close',()=>resolve(v),{once:true})
@@ -30,27 +32,38 @@ function ask():Promise<string>{
  })
 }
 const savedPlan=():Plan=>JSON.parse(localStorage.getItem(key)||'null')||{keys:defaults,seed:1512,minutes:3}
-function configure(s:Session,locked?:Endpoint[],rememberRun=false):Promise<{plan:Plan,endpoints:Endpoint[]}|null>{
- const id=current(s),ps=projectProfiles(id,hubMode?[]:s.board.lines),p=savedPlan()
+function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result):Promise<{plan:Plan,endpoints:Endpoint[]}|null>{
+ const id=current(s),ps=projectProfiles(id,hubMode?[]:s.board.lines),p=prior?.plan??savedPlan()
  const first=rememberRun?'run':localStorage.getItem(choice)
  const extras=p.keys.filter(k=>/^c\d+$/.test(k)&&!menu.includes(k))
  const check=(k:string)=>'<label class="check"><input name="job" type="checkbox" value="'+k+'" '+(p.keys.includes(k)?'checked':'')+'>'+title(k)+(k==='chat'?' #001 · Navier–Stokes':'')+'</label>'
  const option=p.custom||{temperature:.6,top_p:.95,max_tokens:8192,extra:{top_k:20,min_p:0,repeat_penalty:1,frequency_penalty:0,presence_penalty:0,chat_template_kwargs:{enable_thinking:false}}}
+ const extraFields=['top_k','min_p','repeat_penalty','repetition_penalty','frequency_penalty','presence_penalty','reasoning_budget','timeout_sec','max_completion_tokens']
+ const values:Record<string,any>=option.extra||{}
+ const controls=extraFields.map(k=>'<label>'+k+'<input type="number" step="any" id="pfx_'+k+'" value="'+(Number.isFinite(values[k])?values[k]:'')+'"></label>').join('')
+ const thinking=values.chat_template_kwargs?.enable_thinking
  dialog('Truth Performance','<form class="padded pfconfig" id="pfsetup">'+(locked?'<strong>'+locked.map(x=>h(x.model)).join(' · ')+'</strong>':
- '<select id="pfprofile">'+profileOptions(ps,ps[0]?.id)+'</select><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('서버 저장 (키 제외)','Save profile without key')+'</label>')+
+ '<select id="pfprofile">'+profileOptions(ps,prior?ps.find(x=>x.model===prior.model)?.id:ps[0]?.id)+'</select><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('서버 저장 (키 제외)','Save profile without key')+'</label>')+
  '<fieldset><legend>'+t('공식 측정 항목','Official tasks')+'</legend>'+['conv','struct','prose','chat'].map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'</legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
  '<div class="row">'+check('sustain')+'<input type="number" min="1" required class="smallnum" value="'+p.minutes+'" id="pfmin">'+t('분','min')+'<span class="gap"></span>Seed <input id="pfseed" type="number" min="0" max="4294967295" required value="'+p.seed+'" style="width:118px"></div>'+
- '<details '+(p.custom?'open':'')+'><summary>'+t('샘플링 · 실행 설정','Sampling options')+'</summary><label class="check"><input type="checkbox" id="pfcustom" '+(p.custom?'checked':'')+'>'+t('사용자 설정 적용','Use custom sampling')+'</label><div class="row">T<input class="smallnum" type="number" min="0" step="any" id="pft" value="'+option.temperature+'">Top-P<input class="smallnum" type="number" min="0" max="1" step="any" id="pfp" value="'+option.top_p+'">Max Tokens<input class="smallnum" type="number" min="1" id="pfmax" value="'+option.max_tokens+'"></div><textarea rows="4" style="width:100%" id="pfx">'+h(JSON.stringify(option.extra,null,1))+'</textarea></details>'+
- '<div class="row"><small>Truth 200</small><select id="pfauto">'+opt('',t('항상 묻기','Ask'),!first)+opt('run',t('성능 먼저','Measure first'),first==='run')+opt('skip',t('바로 시작','Skip'),first==='skip')+'</select><span class="gap"></span><button type="submit" class="primary">'+t('측정 시작','Start')+'</button></div><div class="errorMsg" id="pferr"></div></form>')
+ '<details '+(p.custom?'open':'')+'><summary>'+t('샘플링 · 실행 설정','Sampling options')+'</summary><label class="check"><input type="checkbox" id="pfcustom" '+(p.custom?'checked':'')+'>'+t('사용자 설정 적용','Use custom sampling')+'</label><div class="row">T<input class="smallnum" type="number" min="0" step="any" id="pft" value="'+option.temperature+'">Top-P<input class="smallnum" type="number" min="0" max="1" step="any" id="pfp" value="'+option.top_p+'">Max Tokens<input class="smallnum" type="number" min="1" id="pfmax" value="'+option.max_tokens+'"></div><div class="pair" style="flex-wrap:wrap">'+controls+'<label>'+t('추론','Thinking')+'<select id="pfthinking">'+opt('',t('기본','Default'),thinking==null)+opt('true',t('켜기','On'),thinking===true)+opt('false',t('끄기','Off'),thinking===false)+'</select></label><label>Reasoning effort<input id="pfeffort" value="'+h(typeof values.reasoning_effort==='string'?values.reasoning_effort:'')+'"></label></div></details>'+
+ '<div class="row"><small>Truth Benchmark</small><select id="pfauto">'+opt('',t('항상 묻기','Ask'),!first)+opt('run',t('성능 먼저','Measure first'),first==='run')+opt('skip',t('바로 시작','Skip'),first==='skip')+'</select><span class="gap"></span><button type="submit" class="primary">'+t('측정 시작','Start')+'</button></div><div class="errorMsg" id="pferr"></div></form>')
  if(!locked){
   const fill=()=>{const v=ps.find(x=>x.id===field('#pfprofile').value)
    field('#pfurl').value=v?.url||'';field('#pfmodel').value=v?.model||'';field('#pflabel').value=v?.label||'';field('#pfkey').value=''}
-  fill();field('#pfprofile').onchange=fill;field('#pfurl').oninput=()=>field('#pfkey').value=''
+  fill()
+  if(prior&&!field('#pfprofile').value){
+   field('#pfmodel').value=prior.model;field('#pflabel').value=prior.label
+   field('#pfurl').value=recentEndpoints.get(prior.id)||''
+  }
+  let previous=field('#pfmodel').value
+  field('#pfmodel').oninput=()=>{if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
+  field('#pfprofile').onchange=fill;field('#pfurl').oninput=()=>field('#pfkey').value=''
   field('#pfget').onclick=async()=>{
    try{const a=await invoke<string[]>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value})
-    field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');field('#pfmodel').value=a[0]||''}
+    field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');if(!a.includes(field('#pfmodel').value)){field('#pfmodel').value=a[0]||'';field('#pflabel').value=''}}
    catch(err){if(field('#pferr'))field('#pferr').textContent=String(err)}
   }
  }
@@ -66,7 +79,17 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false):Promise<{plan
     const order=[...menu.slice(0,10),...[...new Set(keys.filter(k=>/^c\d/.test(k)))].sort((a,b)=>+a.slice(1)-+b.slice(1)),'sustain']
     const plan:Plan={keys:order.filter(k=>keys.includes(k)),seed:field('#pfseed').valueAsNumber,minutes:field('#pfmin').valueAsNumber}
     if(field('#pfcustom').checked){
-     const extra=JSON.parse(field('#pfx').value)
+     const extra:Record<string,any>={...values}
+     for(const k of extraFields){
+      const v=field('#pfx_'+k).value
+      if(v==='')delete extra[k];else extra[k]=Number(v)
+     }
+     const effort=field('#pfeffort').value.trim()
+     if(effort)extra.reasoning_effort=effort;else delete extra.reasoning_effort
+     const think=field('#pfthinking').value
+     const kwargs={...values.chat_template_kwargs}
+     if(think)kwargs.enable_thinking=think==='true';else delete kwargs.enable_thinking
+     if(Object.keys(kwargs).length)extra.chat_template_kwargs=kwargs;else delete extra.chat_template_kwargs
      const allowed=['top_k','min_p','repeat_penalty','repetition_penalty','frequency_penalty','presence_penalty','reasoning_effort','reasoning_budget','chat_template_kwargs','stream','stream_options','timeout_sec','max_completion_tokens','seed']
      if(!extra||Array.isArray(extra)||typeof extra!=='object'||Object.keys(extra).some(k=>!allowed.includes(k))||/password|secret|authorization|api.?key|access.?token/i.test(JSON.stringify(extra)))throw Error(t('샘플링 설정만 입력하세요.','Sampling options only'))
      if(['#pft','#pfp','#pfmax'].some(k=>!field(k).value))throw Error('T / Top-P / Max Tokens')
@@ -82,6 +105,7 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false):Promise<{plan
 }
 
 class PerformanceScreen {
+ private gauge=new LiveGauge()
  root=document.createElement('div')
  picks:Result[]=[]
  tab=0
@@ -101,40 +125,131 @@ class PerformanceScreen {
    if(d.pf)this.action(d.pf).catch(toast)
   }
   document.body.append(this.root)
+  if(hubMode)document.getElementById('app')?.setAttribute('inert','')
   this.render()
  }
- close(){this.root.remove()}
+ close(){
+  this.gauge.stop()
+  this.root.remove()
+  if(hubMode){
+   document.getElementById('app')?.removeAttribute('inert')
+   document.getElementById('hubPerf')?.focus({preventScroll:true})
+  }
+ }
+ private catalog:Result[]=[]
+ private selected=new Set<string>()
+ private term=''
+ private filter='all'
+ private order='new'
  async init(){
-  const a=(await history()).filter(x=>hubMode||x.project===current(this.session))
-  if(!this.controller&&!this.picks.length&&a.length){this.picks=[a[0]];this.render()}
+  const records=await history()
+  if(this.controller||!this.root.isConnected)return
+  this.catalog=records
+  this.picks=[]
+  this.render()
+ }
+ list(){
+  const disabled=this.session.board.running||this.session.starting
+  this.root.innerHTML=`<header class="hubHeader">${workspaceTabs(true)}<div class="tools">
+    <button class="bare" data-pf="scores">${icon('ChartColumn',16)}${t('개인 순위','Local ranks')}</button>
+  </div></header>
+  <main class="hub"><section class="hubContent">
+   <div class="flow heading"><h1>${t('성능 측정','Measurements')} <span>${this.catalog.length}</span></h1>
+    <div class="row"><button id="pfOpenPicks"></button><button class="primary" data-pf="start" ${disabled?'disabled':''}>${icon('Plus',19)}${t('새 측정','New run')}</button></div>
+   </div>
+   <div class="flow hubBar"><div class="row">${['all','partial','done'].map((k,i)=>'<button class="bare" data-state="'+k+'">'+t(['전체','일부 완료','완료'][i],['All','Partial','Complete'][i])+'</button>').join('')}</div>
+    <div class="row"><label class="searchBox">${icon('Search',16)}<input type="search" id="pfQuery" placeholder="${t('모델, GPU, 엔진 검색','Model, GPU or engine')}"></label>
+    <select id="pfOrder">${opt('new',t('최신순','Newest'))+opt('old',t('오래된 순','Oldest'))+opt('speed',t('평균 디코드순','Mean decode'))}</select></div>
+   </div>
+   <div class="hubGrid columnTitle"><span>${t('측정 모델','Model')}</span><span>${t('평균 디코드','Mean decode')}</span><span>${t('진행률','Progress')}</span><span>${t('측정 일시','Measured')}</span><span>${t('비교','Compare')}</span></div>
+   <div id="pfRecords"></div>
+  </section></main>`
+  const find=<T extends HTMLElement>(s:string)=>this.root.querySelector<T>(s)!
+  const search=find<HTMLInputElement>('#pfQuery'),order=find<HTMLSelectElement>('#pfOrder'),open=find<HTMLButtonElement>('#pfOpenPicks'),rows=find('#pfRecords')
+  search.value=this.term;order.value=this.order
+  const data=this.catalog.map((r,i)=>({r,i,speed:summary(r).avg,n:r.rows.filter(good).length}))
+  const update=()=>{
+   open.disabled=this.selected.size<2
+   open.innerHTML=icon('ChartColumn',17)+t('결과 비교','Compare')+' ('+this.selected.size+')'
+  }
+  const show=()=>{
+   update()
+   this.root.querySelectorAll<HTMLElement>('[data-state]').forEach(b=>b.classList.toggle('active',b.dataset.state===this.filter))
+   const list=data.filter(({r})=>(this.filter==='all'||(r.state==='done'?'done':'partial')===this.filter)&&[r.model,r.label,r.profile.engine,r.profile.hardware?.gpu].join(' ').toLowerCase().includes(this.term.trim().toLowerCase()))
+   list.sort((a,b)=>this.order==='speed'?(b.speed||0)-(a.speed||0):this.order==='new'?b.r.created-a.r.created:a.r.created-b.r.created)
+   rows.innerHTML=list.map(({r,i,speed,n})=>{
+    const when=new Date(r.created),locale=ko?'ko-KR':'en-US',done=r.state==='done'
+    const pct=100*n/Math.max(1,r.plan.keys.length)
+    const again=t('설정 변경 후 측정','Run with changes')
+    return `<article class="hubGrid projectRow" data-openrun="${i}">
+     <div class="projectTitle"><div class="mini">${icon('Activity',23)}</div>
+      <div><button class="projectOpen">${h(r.label||r.model)}</button>
+      <div class="tags">${h([r.profile.engine,r.profile.hardware?.gpu?.split(' · ')[0],r.profile.draft].filter(Boolean).join(' · '))}</div></div></div>
+     <span class="hubMode">${speed?speed.toFixed(1)+' tok/s':'—'}</span>
+     <div class="hubProgress ${done?'graded':''}"><div class="flow"><b>${done?icon('CircleCheck',15)+'100%':t('일부 완료','Partial')}</b><small>${n} / ${r.plan.keys.length}</small></div><div><i style="width:${pct}%"></i></div></div>
+     <time>${when.toLocaleDateString(locale,{month:'short',day:'numeric',year:'numeric'})}<small>${when.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</small></time>
+     <div class="projectActions"><input type="checkbox" data-pickrun="${i}" aria-label="${t('비교 선택 ','Select ')+h(r.label)}" ${this.selected.has(r.id)?'checked':''}>
+     <button class="icon" data-again="${i}" title="${again}" aria-label="${again}" ${disabled?'disabled':''}>${icon('Settings2',17)}</button></div>
+    </article>`
+   }).join('')||'<p>'+t('표시할 측정 기록이 없습니다.','No measurements to show.')+'</p>'
+  }
+  rows.onchange=e=>{
+   const b=e.target as HTMLInputElement
+   if(b.dataset.pickrun==null)return
+   const id=this.catalog[+b.dataset.pickrun].id
+   if(b.checked)this.selected.add(id);else this.selected.delete(id)
+   update()
+  }
+  rows.onclick=e=>{
+   const el=e.target as HTMLElement
+   const b=el.closest<HTMLElement>(el.closest('.projectActions')?'[data-again]':'[data-openrun]')
+   if(!b)return
+   if(b.dataset.openrun!=null){this.picks=[this.catalog[+b.dataset.openrun]];this.tab=0;this.render()}
+   if(b.dataset.again!=null)void this.rerun(this.catalog[+b.dataset.again]).catch(toast)
+  }
+  open.onclick=()=>{this.picks=this.catalog.filter(x=>this.selected.has(x.id));this.tab=0;this.render()}
+  search.oninput=()=>{this.term=search.value;show()}
+  order.onchange=()=>{this.order=order.value;show()}
+  this.root.querySelectorAll<HTMLButtonElement>('[data-state]').forEach(b=>b.onclick=()=>{this.filter=b.dataset.state!;show()})
+  show()
+ }
+ async rerun(r?:Result){
+  if(busy||this.session.board.running||this.session.starting)return
+  const res=await configure(this.session,undefined,false,r)
+  if(res)await this.execute(res.endpoints,res.plan)
  }
  render(){
   if(!this.root.isConnected)return
+  const home=!this.controller&&!this.picks.length
+  this.root.classList.toggle('pfhome',home)
+  if(home){this.list();return}
   const running=!!this.controller
   const button=(id:string,label:string,css='',off=false)=>'<button data-pf="'+id+'" class="'+css+'" '+(off?'disabled':'')+'>'+label+'</button>'
   const r=this.picks[0]
   const scroll=this.root.querySelector('.pfbody')?.scrollTop||0
-  this.root.innerHTML='<nav>'+mark+'<strong>Truth Benchmark</strong>'+button('close',icon('ArrowLeft')+(hubMode?t('프로젝트','Projects'):'Truth 200'),'pftab',running)+'<button class="pftab on">'+icon('Activity')+'Truth Performance</button>'+button('history',icon('Library')+t('기록','History'),'pftab',running)+button('scores',icon('ChartColumn')+t('개인 순위','Local ranks'),'pftab',running)+'<span></span>'+
+  this.root.innerHTML='<nav>'+mark+'<strong>Truth Benchmark</strong>'+button('history',icon('ArrowLeft')+'Truth Performance','pftab',running)+button('scores',icon('ChartColumn')+t('개인 순위','Local ranks'),'pftab',running)+'<span></span>'+
    (r?button('compare',icon('ChartColumn')+t('결과 비교','Compare'),'',running)+button('png',icon('Download')+'PNG')+button('mp4',icon('Video')+'MP4','',running):'')+
    (running?button('stop',icon('CircleStop')+t('측정 중지','Stop'),'stop'):button('start',icon('Play')+t('측정 시작','Start'),'primary',this.session.board.running||this.session.starting))+'</nav>'+
    '<div class="pfbody">'+(!r?'<div class="pfempty"><h1>Truth Performance</h1><p>'+t('작업별 디코드　/　장문 프리필　/　동시 요청　/　실제 채팅','Decode　/　Prefill　/　Concurrency　/　Real Chat')+'</p>'+button('start',t('서버 연결 · 측정 항목 선택','Connect & choose tasks'),'primary',this.session.board.running||running)+button('history',t('저장된 결과 열기','Open history'))+'</div>':this.picks.length===1?single(r):compare(this.picks,this.tab))+'</div>'
   this.root.querySelector('.pfbody')!.scrollTop=scroll
+  const edit=this.root.querySelector<HTMLButtonElement>('[data-pf=configure]');if(edit)edit.disabled=running||this.session.board.running||this.session.starting
+  this.gauge.sync(this.root,running&&this.picks.length===1?r:undefined)
   if(this.answer&&modal().open&&field('#pftext'))this.refreshAnswer()
  }
  refreshAnswer(){
   const {r,k,i}=this.answer!,x=row(r,k),a=x?.answers[i],el=field('#pftext')
   const follow=el.scrollHeight-el.scrollTop-el.clientHeight<40
-  el.textContent=x?.error||a?.error||a?.text||a?.reasoning||t('내용 없음','No output')
+  el.textContent=a?.text||t('내용 없음','No output')
   if(follow)el.scrollTop=el.scrollHeight
-  field('#pfcount').textContent=[a?.finish,a?.tokens!=null?a.tokens+' tokens':'',a?.prompt_tokens!=null?a.prompt_tokens+' input':'',a?.source,a?.more?.cached_tokens!=null?'cached '+a.more.cached_tokens:''].filter(Boolean).join(' · ')
+
  }
  showAnswer(r:Result,k:string,i:number){
   const x=row(r,k)
   this.answer={r,k,i}
   dialog(title(k)+' · '+r.label,'<div class="pfconfig padded">'+(x&&x.answers.length>1?'<select id="pfslot">'+x.answers.map((a,j)=>opt(j,'#'+(j+1)+'　'+(a.decode_tps?.toFixed(1)||'—')+' tok/s',j===i)).join('')+'</select>':'')+
-   '<details><summary>'+t('질문 및 실행 설정','Prompt and settings')+'</summary><pre>'+h((x?.prompt||tasks[k as keyof typeof tasks]?.[2]||'').slice(0,3000))+'</pre><pre>'+h(JSON.stringify(x?.config,null,2))+'</pre></details><small id="pfcount"></small><div id="pftext" class="pfanswer"></div><details><summary>'+t('측정 정보','Metrics')+'</summary><pre id="pfraw"></pre></details></div>')
+   '<div id="pftext" class="pfanswer"></div></div>')
   if(field('#pfslot'))field('#pfslot').onchange=()=>this.showAnswer(r,k,+field('#pfslot').value)
-  field('#pfraw').textContent=JSON.stringify(x?.answers[i]?.more,null,2)||'—'
+
   this.refreshAnswer()
  }
  async action(id:string){
@@ -146,7 +261,8 @@ class PerformanceScreen {
    if(res)await this.execute(res.endpoints,res.plan)
   }
   if(id==='back'){this.picks=[r];this.render()}
-  if(id==='details')dialog(t('시스템 · 실행 설정','System & settings'),'<div class="pfconfig padded"><b>'+h(r.model)+'</b><small>'+new Date(r.created).toLocaleString()+' · '+r.suite+'</small><pre>'+h(JSON.stringify(r.profile,null,2))+'</pre>'+r.plan.keys.map(k=>'<details><summary>'+h(title(k))+'</summary><pre>'+h(JSON.stringify(settings(k,r.plan),null,2))+'</pre></details>').join('')+'</div>')
+  if(id==='configure'){await this.rerun(r);return}
+
   if(id==='scores'){
    const all=await history()
    dialog(t('개인 성능 순위','Local performance rankings'),'<div class="pfconfig padded"><div class="row"><select id="pfgroup">'+opt('base',t('공식 설정','Official preset'))+opt('custom','Custom')+'</select><select id="pfmetric">'+opt('avg',t('평균 디코드','Mean decode'))+Array.from(new Set([...menu,...all.flatMap(v=>v.plan.keys)])).map(k=>opt(k,/^p\d/.test(k)?'Prefill '+title(k):/^c\d/.test(k)?'Concurrent '+title(k):title(k))).join('')+'</select></div><input id="pffilter" placeholder="GPU / Model / Engine"><div id="pfranks" class="stack"></div></div>')
@@ -170,17 +286,9 @@ class PerformanceScreen {
    field('#pfgroup').onchange=field('#pfmetric').onchange=field('#pffilter').oninput=sort
    sort()
   }
-  if(id==='history'||id==='compare'){
-   const all=await history()
-   dialog(t('성능 기록','Performance history'),'<div class="pfconfig padded">'+all.map((x,i)=>'<label class="check"><input name="record" type="checkbox" value="'+i+'" '+(this.picks.some(p=>p.id===x.id)?'checked':'')+'><span>'+h(x.label)+' · '+h(x.profile.engine)+' · '+h(x.profile.hardware?.gpu||'—')+'<br>'+new Date(x.created).toLocaleString()+' · '+x.state+' · '+(x.plan.custom?'Custom':'Truth')+' · '+x.rows.length+'</span></label>').join('')+(all.length?'<button id="pfpick" class="primary">'+t('선택한 결과 열기','Open selection')+'</button>':t('측정 기록 없음','No records'))+'</div>')
-   if(field('#pfpick'))field('#pfpick').onclick=()=>{
-    const a=Array.from(modal().querySelectorAll<HTMLInputElement>('input[name=record]:checked'),n=>all[+n.value])
-    if(!a.length)return
-    this.picks=a;this.tab=0;modal().close();this.render()
-   }
-  }
+  if(id==='history'||id==='compare'){if(id==='compare')this.picks.forEach(r=>this.selected.add(r.id));await this.init();return}
   if(id==='png'||id==='mp4'){
-   if(id==='mp4'&&s.board.running)return toast(t('Truth 200 종료 후 영상 저장이 가능합니다.','Wait for Truth 200 to finish.'))
+   if(id==='mp4'&&s.board.running)return toast(t('Truth Benchmark 종료 후 영상 저장이 가능합니다.','Wait for Truth Benchmark to finish.'))
    this.exporting=true
    try{await exportPerf(this.root,this.picks,id==='mp4',this.tab)}
    finally{this.exporting=false;this.render()}
@@ -197,7 +305,7 @@ class PerformanceScreen {
      this.picks=[x]
      if(x.state!=='running'||Date.now()-this.stamp>160){this.stamp=Date.now();this.render()}
     })
-    results.push(r)
+    recentEndpoints.set(r.id,e.url);results.push(r)
    }
    this.picks=results
    return results.every(x=>x.state==='done')
@@ -225,7 +333,7 @@ export async function beforeTruth(s:Session,conns:Endpoint[]){
  if(!cfg)return false
  const ui=new PerformanceScreen(s)
  if(!await ui.execute(cfg.endpoints,cfg.plan)){
-  toast(t('성능 측정 중단 또는 미완료. Truth 200은 시작하지 않았습니다.','Performance incomplete. Truth 200 did not start.'))
+  toast(t('성능 측정 중단 또는 미완료. Truth Benchmark는 시작하지 않았습니다.','Performance incomplete. Truth Benchmark did not start.'))
   return false
  }
  if(modal().open)modal().close()

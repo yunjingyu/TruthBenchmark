@@ -1,9 +1,11 @@
+import {performanceRanks} from './community/performance.mjs'
+import './community/performance.css'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
-import {$,t,icon,dialog,esc,toast,modal} from './ui'
+import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
 import {cleanSettings,PACK,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
 import {validate,stable,unpack} from './community/check.mjs'
 import {rankings} from './community/rank.mjs'
@@ -172,7 +174,23 @@ export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>bo
  dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
  const head=$('.rankDialog .dialogHead h2')
  head.insertAdjacentHTML('beforebegin','<div class="rkBrand"><i class="mark"><b></b><b></b><b></b></i>Truth Benchmark</div>')
- head.insertAdjacentHTML('afterend','<strong class="rkPack">TRUTH 200</strong>')
+ head.insertAdjacentHTML('afterend','<button class="workspaceSwitch" id="rankSwitch">Truth Performance</button>')
+ $('#communityRanks').insertAdjacentHTML('afterend','<div id="communityPerformance" hidden></div>')
+ const perf=$('#communityPerformance'),switcher=$('#rankSwitch')
+ const brand=$('.rankDialog .rkBrand')
+ let loaded=false
+ switcher.onclick=async()=>{
+  const show=perf.hidden
+  perf.hidden=!show
+  $('#communityRanks').hidden=show
+  switcher.textContent=show?'Truth Benchmark':'Truth Performance'
+  brand.lastChild!.textContent=show?'Truth Performance':'Truth Benchmark'
+  if(show&&!loaded){
+   loaded=true
+   try{await performanceRanks(perf,ko,()=>invoke('community_read',{resource:'performance'}))}
+   catch{loaded=false;perf.textContent=t('성능 기록을 불러오지 못했습니다.','Unable to load performance records.')}
+  }
+ }
  if(previous){$('#communityRanks').replaceWith(previous);return}
  void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
  t,openBoard

@@ -5,3 +5,6 @@ dialog.rankDialog{width:min(1190px,96vw)}.cm .pair.cmGrid{display:grid;grid-temp
 .worldJoin [hidden],.cm [hidden]{display:none!important}.cm #cs-login,.cm #worldStatus{user-select:text;color:#53eaca;overflow-wrap:anywhere}
 .worldJoin select,.worldInvite select{max-width:100%}.worldJoin .pair.cmGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .cm details summary{cursor:pointer}.cm details .stack{margin-top:10px}.worldJoin #cs-oldout{user-select:text}.cm input{min-width:0}
+
+.rankDialog #rankSwitch{margin-left:auto;color:#5bf4d2;border:1px solid #578c80;background:#00251f;font-size:14px;white-space:nowrap}
+#communityPerformance{min-height:0;overflow:auto}

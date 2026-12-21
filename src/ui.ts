@@ -55,3 +55,11 @@ document.addEventListener('click',e=>{
  if(!el)return
  e.preventDefault();e.stopPropagation();showModeHelp(el)
 },true)
+
+export function workspaceTabs(performance:boolean){
+ const benchmark='Truth Benchmark',speed='Truth Performance'
+ return `<div class="workspaceTabs" role="navigation" aria-label="${t('작업 화면','Workspace')}">
+  <div class="brand" aria-current="page">${mark} ${performance?speed:benchmark}</div>
+  <button class="workspaceSwitch" ${performance?'data-pf="close"':'id="hubPerf"'}>${icon(performance?'ChartColumn':'Activity',16)} ${performance?benchmark:speed}</button>
+ </div>`
+}

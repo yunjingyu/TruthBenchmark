@@ -172,6 +172,8 @@ pub async fn community_github(action: String, payload: Value) -> R {
 pub async fn community_read(resource: String) -> R {
     let url = if resource == "rankings" {
         "https://yunjingyu.github.io/TruthBenchmark-Results/index.json".to_string()
+    } else if resource == "performance" {
+        "https://yunjingyu.github.io/TruthBenchmark-Results/performance.json".to_string()
     } else {
         let (id, rev) = resource.split_once('/').ok_or("Invalid reference")?;
         if !hex(id, 32) || !hex(rev, 40) {

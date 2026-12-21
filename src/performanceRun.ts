@@ -96,17 +96,15 @@ export function peak(a:Reply){
 }
 export function summary(r:Result){
  const base=r.rows.filter(x=>['conv','struct','prose'].includes(x.key)&&good(x))
- const replies=base.map(x=>x.answers[0])
- const a=replies.length?replies:r.rows.filter(x=>x.key==='chat'&&good(x)).map(x=>x.answers[0])
+ const summaryRows=base.length?base:r.rows.filter(x=>x.key==="chat"&&good(x))
+ const a=summaryRows.map(x=>x.answers[0])
  const times=a.flatMap(x=>x.first_ms!=null?[x.first_ms]:[]).sort((x,y)=>x-y)
  const n=times.length
  const known=a.length&&a.every(x=>x.tokens!=null)
  const total=known?a.reduce((s,x)=>s+x.tokens!,0):undefined
  const seconds=a.reduce((s,x)=>s+(x.more?.predicted_ms?x.more.predicted_ms/1000:x.decode_tps?x.tokens!/x.decode_tps:NaN),0)
  const speeds=a.flatMap(x=>peak(x)??[])
- const draft=a.length&&a.every(x=>x.more?.draft_proposed&&x.more.draft_accepted!=null)
- const acceptance=draft&&a.every(x=>x.more!.draft_proposed>=x.more!.draft_accepted)?a.reduce((s,x)=>s+x.more!.draft_accepted,0)/a.reduce((s,x)=>s+x.more!.draft_proposed,0)*100:undefined
- return {total,avg:total&&seconds?total/seconds:undefined,peak:speeds.length?Math.max(...speeds):undefined,first:n?(times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2:undefined,acceptance}
+ return {total,avg:total&&seconds?total/seconds:undefined,peak:speeds.length?Math.max(...speeds):undefined,first:n?(times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2:undefined}
 }
 export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSignal,draw:(r:Result)=>void){
  const r:Result={id:crypto.randomUUID(),project,model:e.model,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}

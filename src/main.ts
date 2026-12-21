@@ -1,3 +1,4 @@
+import {guide} from './guide'
 import {openPerformance,perfBusy} from './performance'
 import {scheduleLabel,boardLabels} from './community/rank.mjs'
 import './style.css'
@@ -175,7 +176,7 @@ async function init(){
   else use(k==='quick'?quick:k==='standard'?standard:archive)
  }
  const [action,...args]=await invoke<string[]>('startup_options')
- if(!action)await home()
+ if(!action){await home();guide(true)}
  else{
   await list()
   const picked=args.filter(id=>records.some(r=>r.id===id))

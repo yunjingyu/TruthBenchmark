@@ -78,3 +78,8 @@ button.projectOpen,button.projectOpen:not(:disabled):hover{display:block;backgro
 .emptyProject .areas div{padding:14px;background:#232831;border-radius:10px;font-weight:600}
 .emptyProject .areas small{display:block;font-weight:400;margin-top:4px}
 @media(max-width:1150px){.projectTitle{gap:12px}.mini{width:45px;height:46px}.hubContent{padding-inline:27px}.hubGrid{padding-inline:14px}.tags span{margin-right:10px}.backHome{max-width:21vw}}
+
+.workspaceTabs{display:flex;align-items:center;white-space:nowrap}
+.workspaceTabs .brand{color:#f4f6fa}
+.hubHeader .workspaceSwitch{height:32px;padding:0 12px;font-size:13px;border-radius:7px;color:#40dfba;background:#191f23;border:1px solid #3b5353}
+.hubHeader .workspaceSwitch:hover,.hubHeader .workspaceSwitch:focus-visible{border-color:#43dcb8;background:#1b3331}
