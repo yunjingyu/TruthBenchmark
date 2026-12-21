@@ -1,3 +1,4 @@
+import {manage} from './performanceShare'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
@@ -161,13 +162,13 @@ class PerformanceScreen {
   </div></header>
   <main class="hub"><section class="hubContent">
    <div class="flow heading"><h1>${t('성능 측정','Measurements')} <span>${this.catalog.length}</span></h1>
-    <div class="row"><button id="pfOpenPicks"></button><button class="primary" data-pf="start" ${disabled?'disabled':''}>${icon('Plus',19)}${t('새 측정','New run')}</button></div>
+    <div class="row"><button data-pf="published">${icon('Globe2',16)}${t('내 공개 기록','My public results')}</button><button id="pfOpenPicks"></button><button class="primary" data-pf="start" ${disabled?'disabled':''}>${icon('Plus',19)}${t('새 측정','New run')}</button></div>
    </div>
    <div class="flow hubBar"><div class="row">${['all','partial','done'].map((k,i)=>'<button class="bare" data-state="'+k+'">'+t(['전체','일부 완료','완료'][i],['All','Partial','Complete'][i])+'</button>').join('')}</div>
     <div class="row"><label class="searchBox">${icon('Search',16)}<input type="search" id="pfQuery" placeholder="${t('모델, GPU, 엔진 검색','Model, GPU or engine')}"></label>
     <select id="pfOrder">${opt('new',t('최신순','Newest'))+opt('old',t('오래된 순','Oldest'))+opt('speed',t('평균 디코드순','Mean decode'))}</select></div>
    </div>
-   <div class="hubGrid columnTitle"><span>${t('측정 모델','Model')}</span><span>${t('평균 디코드','Mean decode')}</span><span>${t('진행률','Progress')}</span><span>${t('측정 일시','Measured')}</span><span>${t('비교','Compare')}</span></div>
+   <div class="hubGrid columnTitle"><span>${t('측정 모델','Model')}</span><span>${t('평균 디코드','Mean decode')}</span><span>${t('진행률','Progress')}</span><span>${t('측정 일시','Measured')}</span><span>${t('비교 · 관리','Compare · Manage')}</span></div>
    <div id="pfRecords"></div>
   </section></main>`
   const find=<T extends HTMLElement>(s:string)=>this.root.querySelector<T>(s)!
@@ -195,7 +196,9 @@ class PerformanceScreen {
      <div class="hubProgress ${done?'graded':''}"><div class="flow"><b>${done?icon('CircleCheck',15)+'100%':t('일부 완료','Partial')}</b><small>${n} / ${r.plan.keys.length}</small></div><div><i style="width:${pct}%"></i></div></div>
      <time>${when.toLocaleDateString(locale,{month:'short',day:'numeric',year:'numeric'})}<small>${when.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</small></time>
      <div class="projectActions"><input type="checkbox" data-pickrun="${i}" aria-label="${t('비교 선택 ','Select ')+h(r.label)}" ${this.selected.has(r.id)?'checked':''}>
-     <button class="icon" data-again="${i}" title="${again}" aria-label="${again}" ${disabled?'disabled':''}>${icon('Settings2',17)}</button></div>
+     <button class="icon" data-again="${i}" title="${again}" aria-label="${again}" ${disabled?'disabled':''}>${icon('Settings2',17)}</button>
+     <button data-share="${i}" ${disabled?'disabled':''}>${icon('Globe2',15)}${t('공개 관리','Sharing')}</button>
+     <button class="icon removeProjectButton" data-delete="${i}" aria-label="${t('기록 삭제','Delete record')}" title="${t('기록 삭제','Delete record')}" ${disabled?'disabled':''}>${icon('Trash2',16)}</button></div>
     </article>`
    }).join('')||'<p>'+t('표시할 측정 기록이 없습니다.','No measurements to show.')+'</p>'
   }
@@ -208,8 +211,13 @@ class PerformanceScreen {
   }
   rows.onclick=e=>{
    const el=e.target as HTMLElement
-   const b=el.closest<HTMLElement>(el.closest('.projectActions')?'[data-again]':'[data-openrun]')
+   const b=el.closest<HTMLElement>(el.closest('.projectActions')?'[data-again],[data-delete],[data-share]':'[data-openrun]')
    if(!b)return
+   if(b.dataset.share!=null||b.dataset.delete!=null){
+    const item=this.catalog[Number(b.dataset.share??b.dataset.delete)]
+    manage(item,b.dataset.delete!=null,async()=>{this.selected.delete(item.id);await this.init()})
+    return
+   }
    if(b.dataset.openrun!=null){this.picks=[this.catalog[+b.dataset.openrun]];this.tab=0;this.render()}
    if(b.dataset.again!=null)void this.rerun(this.catalog[+b.dataset.again]).catch(toast)
   }
@@ -234,7 +242,7 @@ class PerformanceScreen {
   const r=this.picks[0]
   const scroll=this.root.querySelector('.pfbody')?.scrollTop||0
   this.root.innerHTML='<nav>'+mark+'<strong>Truth Benchmark</strong>'+button('history',icon('ArrowLeft')+'Truth Performance','pftab',running)+button('scores',icon('ChartColumn')+t('개인 순위','Local ranks'),'pftab',running)+'<span></span>'+
-   (r?button('compare',icon('ChartColumn')+t('결과 비교','Compare'),'',running)+button('png',icon('Download')+'PNG')+button('mp4',icon('Video')+'MP4','',running):'')+
+    (r?(this.picks.length===1&&!running?button('sharing',icon('Globe2')+t('공개 관리','Sharing')):'')+button('compare',icon('ChartColumn')+t('결과 비교','Compare'),'',running)+button('png',icon('Download')+'PNG')+button('mp4',icon('Video')+'MP4','',running):'')+
    (running?button('stop',icon('CircleStop')+t('측정 중지','Stop'),'stop'):button('start',icon('Play')+t('측정 시작','Start'),'primary',this.session.board.running||this.session.starting))+'</nav>'+
    '<div class="pfbody">'+(!r?'<div class="pfempty"><h1>Truth Performance</h1><p>'+t('작업별 디코드　/　장문 프리필　/　동시 요청　/　실제 채팅','Decode　/　Prefill　/　Concurrency　/　Real Chat')+'</p>'+button('start',t('서버 연결 · 측정 항목 선택','Connect & choose tasks'),'primary',this.session.board.running||running)+button('history',t('저장된 결과 열기','Open history'))+'</div>':this.picks.length===1?single(r):compare(this.picks,this.tab))+'</div>'
   this.root.querySelector('.pfbody')!.scrollTop=scroll
@@ -260,6 +268,8 @@ class PerformanceScreen {
  }
  async action(id:string){
   const s=this.session,r=this.picks[0]
+  if(id==='published'){manage(undefined,false,()=>this.init());return}
+  if(id==='sharing'&&r&&!busy){manage(r,false,()=>this.init());return}
   if(id==='stop'){this.controller?.abort();return}
   if(id==='close'&&!busy){this.close();return}
   if(id==='start'&&!busy&&!s.board.running&&!s.starting){

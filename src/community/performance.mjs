@@ -45,14 +45,14 @@ export async function performanceRanks(host,ko,load){
   return `<div class="speedDetail"><h2>${esc(r.model)}　${esc(r.quant)} · ${n(r.bpw,2)} bpw · ${n(r.GB,2)} GB</h2>
   <p>${esc([r.gpu,r.cpu,r.ram,r.os,r.engine,r.draft,r.kv+' KV',r.context+' ctx'].join('　·　'))}</p>
   <section class="speedStats">${['avg','peak','ttft','tokens'].map(j=>'<div>'+names[j]+'<b>'+value(j)+' <small>'+(j==='tokens'?'':unit(j))+'</small></b>'+(j==='avg'?'<i><b style="width:'+Math.min(100,100*r.avg/Math.max(r.avg,r.peak||0,1))+'%"></b></i>':'')+'</div>').join('')}</section>
-  <section><h3>Real Chat　#001　<span>Navier–Stokes Equations</span></h3>
-  <div class="speedChat"><b>${value('chat')} tok/s</b><span>${chat?esc('T '+chat[0]+' · Top-P '+chat[1]+' · Top-K '+chat[3]):''}</span><strong>${names.tokens}　${n(r.chatTokens,0)}</strong></div>${lengthGauge(r.chars,false,ko)}</section>
+  ${r.chat==null?'':`<section><h3>Real Chat　#001　<span>Navier–Stokes Equations</span></h3>
+  <div class="speedChat"><b>${value('chat')} tok/s</b><span>${chat?esc('T '+chat[0]+' · Top-P '+chat[1]+' · Top-K '+chat[3]):''}</span><strong>${names.tokens}　${n(r.chatTokens,0)}</strong></div>${lengthGauge(r.chars,false,ko)}</section>`}
   <div class="speedGroups">${group(t('작업별 디코드','Decode'),decode)+group(t('장문 프리필','Long prefill'),pp)+group(t('동시 요청','Concurrency'),cc.filter(j=>j!=='c16'||j in r))}</div>
   <section class="speedFoot">${esc(r.draft)} ${t('초안 수락률','Draft acceptance')}　${decode.map(j=>label(j)+' <b>'+n(r.acceptance?.[j],2)+(Number.isFinite(r.acceptance?.[j])?'%':'')+'</b>').join('　')}</section></div>`
  }
  function render(){
   const k=sort.value,valid=r=>Number.isFinite(r[k])
-  const items=rows.filter(r=>(!model.value||r.model===model.value)&&[r.model,r.quant,r.engine,r.gpu,r.draft,r.bpw].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).sort((a,b)=>Number(valid(b))-Number(valid(a))||(valid(a)?(asc?1:-1)*(a[k]-b[k]):0))
+  const items=rows.filter(r=>(!model.value||r.model===model.value)&&[r.model,r.quant,r.engine,r.gpu,r.draft,r.bpw,r.user].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).sort((a,b)=>Number(valid(b))-Number(valid(a))||(valid(a)?(asc?1:-1)*(a[k]-b[k]):0))
   const max=Math.max(1,...items.map(r=>r[k]||0))
   $('.rkOrder').innerHTML=metrics.slice(0,7).concat(metrics.indexOf(k)>6?[k]:[]).map(j=>'<button data-k="'+j+'" aria-pressed="'+(j===k)+'">'+full(j)+(j===k?asc?' ↑':' ↓':'')+'</button>').join('')
   $('.speedRows').innerHTML=items.map((r,i)=>{
@@ -68,7 +68,7 @@ export async function performanceRanks(host,ko,load){
     <div class="rkAccuracy compact"><b>${value(k)} ${valid(r)?unit(k):''}</b><span>${full(k)}</span></div>
     <div class="rkGo"><button class="rkSettings" aria-expanded="false">${icon('M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z')}${t('실행 설정','Settings')}</button>
     <button class="rkBench" aria-expanded="false">${t('벤치 보기','View bench')} ${icon('M5 9l7 7 7-7')}</button></div></div>
-    <section class="speedSettings" hidden>${esc([r.engine,r.draft,r.kv+' KV',r.context+' ctx',r.slots+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
+    <section class="speedSettings" hidden>${esc([r.user?'@'+r.user:'—',r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
     ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>
     <div class="speedResult" hidden>${details(r,value)}</div></article>`
   }).join('')||'<p class="rkEmpty">'+t('검색 결과 없음','No results')+'</p>'

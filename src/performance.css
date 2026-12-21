@@ -32,3 +32,12 @@
 .pfhome .projectActions{gap:10px}
 .pfhome .projectActions input{width:17px;height:17px;accent-color:var(--mint);cursor:pointer}
 .pfhome #pfOpenPicks{color:#75e7ce;background:#18332d;border-color:#28594e}
+
+.pfhome .hubGrid{grid-template-columns:minmax(185px,1fr) minmax(88px,11%) minmax(125px,16%) minmax(110px,14%) 207px;column-gap:16px}
+.pfhome .projectActions{gap:6px;justify-content:flex-end}
+.pfhome [data-share]{padding:0 8px;height:32px;color:var(--mint)}
+.pfManage{overflow-wrap:anywhere;line-height:1.55;max-height:72vh;overflow:auto}
+.pfManage .check{display:flex;flex-direction:row;align-items:center}
+.pfManage #pfEntries button{white-space:normal;height:auto;padding:10px}
+.pfManage [hidden]{display:none!important}
+@media(max-width:940px){.pfhome .hubGrid{grid-template-columns:minmax(160px,1fr) 88px 120px 205px;gap:10px}.pfhome .hubGrid>:nth-child(4){display:none}.pfhome .heading{flex-wrap:wrap}}

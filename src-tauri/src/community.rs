@@ -170,7 +170,9 @@ pub async fn community_github(action: String, payload: Value) -> R {
 }
 #[tauri::command]
 pub async fn community_read(resource: String) -> R {
-    let url = if resource == "rankings" {
+    let url = if resource == "performance_base" {
+        "https://raw.githubusercontent.com/yunjingyu/TruthBenchmark-Results/main/site/performance.json".to_string()
+    } else if resource == "rankings" {
         "https://yunjingyu.github.io/TruthBenchmark-Results/index.json".to_string()
     } else if resource == "performance" {
         "https://yunjingyu.github.io/TruthBenchmark-Results/performance.json".to_string()
@@ -304,4 +306,59 @@ pub async fn community_hardware() -> R {
  }
  Ok(info)
  }).await.map_err(|_|"Hardware")?
+}
+
+// Performance shares are explicit per-result actions, independent of automatic Truth runs.
+const PF_ISSUES:&str="repos/yunjingyu/TruthBenchmark-Results/issues";
+fn performance_issues(login:&str)->R {
+    let mut out=Vec::new();
+    for page in 1.. {
+        let data=gh("GET",&format!("{PF_ISSUES}?state=open&creator={login}&per_page=100&page={page}"),Value::Null)?;
+        let rows=data.as_array().ok_or("GitHub issues unavailable")?;
+        for issue in rows {
+            if !issue["pull_request"].is_null() || issue["user"]["login"]!=login {continue}
+            let title=issue["title"].as_str().unwrap_or("");
+            let Some(id)=title.strip_prefix("Performance ") else {continue};
+            if !hex(id,32){continue}
+            let Ok(row)=serde_json::from_str::<Value>(issue["body"].as_str().unwrap_or("")) else {continue};
+            out.push(json!({"id":id,"number":issue["number"],"row":row}));
+        }
+        if rows.len()<100{break}
+    }
+    Ok(Value::Array(out))
+}
+
+#[tauri::command]
+pub async fn performance_share(login:String,action:String,id:String,row:Value,number:u64)->R{
+    tauri::async_runtime::spawn_blocking(move||{
+        let me=gh("GET","user",Value::Null)?;
+        if login.is_empty()||me["login"]!=login||!login.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return Err("GitHub account changed".into())}
+        let issues=performance_issues(&login)?;
+        if action=="list"{return Ok(issues)}
+        if !hex(&id,32){return Err("Invalid performance ID".into())}
+        let existing=issues.as_array().unwrap().iter().find(|x|x["id"]==id&&(number==0||x["number"]==number));
+        if action=="remove"&&number>0 {
+            let current=existing.ok_or("Record changed. Refresh the list.")?;
+            if current["row"]!=row{return Err("Record changed. Refresh the list.".into())}
+            let closed=gh("PATCH",&format!("{PF_ISSUES}/{number}"),json!({"state":"closed","body":"Withdrawn"}))?;
+            if closed["state"]!="closed"{return Err("Unable to withdraw".into())}
+            return Ok(Value::Null)
+        }
+        if existing.is_some()||number!=0{return Err("Record already submitted".into())}
+        let allowed="suite date model quant bpw GB gpu cpu ram os driver engine draft kv context slots seed avg peak ttft tokens conv struct prose chat chars chatTokens p4 p8 p16 p32 p64 p128 c1 c2 c4 c8 c16 sampling acceptance";
+        if action=="hide"&&login=="yunjingyu"&&row==json!({"withdraw":true}) {
+        } else if action=="publish"&&row["suite"]=="truth-performance-v1"&&row.to_string().len()<4096 {
+            for (key,v) in row.as_object().ok_or("Invalid result")? {
+                if !allowed.split_whitespace().any(|k|k==key){return Err("Unexpected field".into())}
+                if key=="sampling"||key=="acceptance" {
+                    for (k,x) in v.as_object().ok_or("Invalid metrics")?{
+                        if !matches!(k.as_str(),"conv"|"struct"|"prose"|"chat"|"prefill"|"c1") ||
+                            !(x.is_number()||x.as_array().is_some_and(|a|a.iter().all(Value::is_number))){return Err("Invalid metrics".into())}
+                    }
+                }else if !v.is_number()&&!v.is_null()&&!v.as_str().is_some_and(|s|s.len()<=160&&!s.contains(['/', '\\',':','@','<','>','\n','\r'])){return Err("Invalid metadata".into())}
+            }
+        } else {return Err("Invalid performance request".into())}
+        let issue=gh("POST",PF_ISSUES,json!({"title":format!("Performance {id}"),"body":row.to_string()}))?;
+        Ok(issue["number"].clone())
+    }).await.map_err(|_|"Performance sharing failed")?
 }

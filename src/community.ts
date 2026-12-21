@@ -382,7 +382,7 @@ function complete(line:Line){
 }
 const promptAllowed=()=>!prefs().enabled&&!localStorage.getItem(noOffers)
 const cliNote=()=>t('GitHub CLI가 없으면 로그인할 때 자동으로 준비합니다.','If needed, GitHub CLI is prepared during sign-in.')
-async function signIn(button:HTMLButtonElement,out:HTMLElement){
+export async function signIn(button:HTMLButtonElement,out:HTMLElement){
  button.disabled=true
  out.textContent=t('GitHub 연결 확인 중…','Checking GitHub…')
  let stop:undefined|(()=>void)

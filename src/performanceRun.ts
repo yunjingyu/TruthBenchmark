@@ -27,6 +27,7 @@ export type Result={id:string,project:string,created:number,model:string,label:s
 export function saveRecord(r:Result){
  return db('readwrite',s=>s.put(r))
 }
+export const removePerformance=(id:string)=>db('readwrite',s=>s.delete(id))
 export const history=()=>db<Result[]>('readonly',s=>s.getAll()).then(a=>a.sort((x,y)=>y.created-x.created))
 function db<T>(mode:IDBTransactionMode,fn:(s:IDBObjectStore)=>IDBRequest<T>){
  return new Promise<T>((resolve,reject)=>{
