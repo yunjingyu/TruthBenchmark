@@ -1,3 +1,4 @@
+import {ScoreSheet} from './scoreSheet'
 import {liveView} from './live'
 import {scheduleLabel} from './community/rank.mjs'
 import {raceGridHit} from './race'
@@ -7,6 +8,7 @@ import {color,counted,Detail,langSource,Line,Mode,number as num,Pack,results,don
 import {Inspector} from './panel'
 import {$,t,ko,btn,esc,icon,modeHelp,modeSelect,toast} from './ui'
 export class Board{
+ private sheet?:ScoreSheet
  projectId?:string
  get size(){return this.pack.items.length}
  pos=0
@@ -66,12 +68,17 @@ export class Board{
   <div class="transport" id="transport"></div>
   </main><aside class="rail"><div class="tabs"><button id="questions">${icon('BookOpen',16)}${t('문항 상세','Question')}</button><button id="performance">${icon('Activity',16)}${t('성능','Metrics')}</button></div><div class="railNav row">${btn('backQ','ChevronLeft',t('이전','Previous'))}<input id="qNum" aria-label="${t('문항 번호','Question number')}" inputmode="numeric" maxlength="${String(this.size).length}"><small>/ ${this.size}</small>${btn('fwdQ','ChevronRight',t('다음','Next'))}<div class="grow"></div><button id="follow" class="tiny bare"></button></div><section class="railScroll" id="asideBody"></section></aside>`
   const cv=$<HTMLCanvasElement>('#race')
+  this.sheet=new ScoreSheet(this,$('.playerWrap'))
+  const headerHit=(e:MouseEvent)=>{
+   const d=cv.getBoundingClientRect(),x=(e.clientX-d.left)*1600/d.width,y=(e.clientY-d.top)*900/d.height
+   return x>=40&&x<=1560&&y>=630&&y<729
+  }
   const selectPos=(e:MouseEvent)=>{
    const d=cv.getBoundingClientRect(),x=(e.clientX-d.left)*1600/d.width,y=(e.clientY-d.top)*900/d.height
    return boardHit(x,y,this.lines,this.idx)??raceGridHit(x,y,this.pack.items,this.lines.length)
   }
-  cv.onmousemove=e=>{const hit=selectPos(e);cv.style.cursor=hit?'pointer':'default';cv.title=hit?('#'+(hit.idx+1)+' · '+this.lines[hit.m].run.label+' · '+(ko?this.pack.items[hit.idx].ko:this.pack.items[hit.idx].en)):''}
-  cv.onclick=e=>this.openTarget(selectPos(e))
+  cv.onmousemove=e=>{if(headerHit(e)){cv.style.cursor='pointer';cv.title=t('채점표 펼치기','Expand scorecard');return}const hit=selectPos(e);cv.style.cursor=hit?'pointer':'default';cv.title=hit?('#'+(hit.idx+1)+' · '+this.lines[hit.m].run.label+' · '+(ko?this.pack.items[hit.idx].ko:this.pack.items[hit.idx].en)):''}
+  cv.onclick=e=>headerHit(e)?this.sheet?.open():this.openTarget(selectPos(e))
   $('#prev').onclick=$('#backQ').onclick=()=>this.seek(Math.max(1,this.idx))
   $('#next').onclick=$('#fwdQ').onclick=()=>this.seek(Math.min(this.size,this.idx+2))
   $('#play').onclick=()=>this.playing?this.seek(this.pos):this.play()
@@ -213,7 +220,8 @@ export class Board{
   }
   else this.idx=Math.max(0,Math.min(this.size-1,Math.ceil(this.pos)-1))
   if(prev!==this.idx)this.panel.reset()
-  drawRace($<HTMLCanvasElement>('#race'),this.data(),this.pos)
+  this.sheet?.update()
+  if(!$('.playerWrap').classList.contains('sheetOpen'))drawRace($<HTMLCanvasElement>('#race'),this.data(),this.pos)
   const tr=$<HTMLInputElement>('#track')
   tr.value=String(this.pos);tr.style.setProperty('--pct',this.pos/this.size*100+'%')
   $('#time').innerHTML='<strong>'+String(Math.ceil(this.pos)).padStart(3,'0')+'</strong> / '+this.size

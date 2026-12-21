@@ -24,9 +24,9 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks .rkContent{position:relative;isolation:isolate}
 .tbRanks .rkTop{padding:1.9cqw 1.9cqw .45cqw;display:grid;gap:2.5cqw;min-height:13cqw;align-content:space-between;background:var(--atlas) center 14%/100% 385% no-repeat}
 .tbRanks .rkActions,.tbRanks .rkTools,.tbRanks .rkBounds,.tbRanks .rkBounds label,.tbRanks .rkOrder{display:flex;align-items:center;gap:1.5cqw}
-.tbRanks .rkActions{font-size:clamp(15px,1.72cqw,26px)}
+.tbRanks .rkActions{font-size:clamp(13px,1.45cqw,19px);gap:1cqw}
 .tbRanks .rkActions :is(button,input){height:clamp(40px,4cqw,64px)}
-.tbRanks .rkSearch{flex:0 1 33%;min-width:0;position:relative;font-size:.93em}
+.tbRanks .rkSearch{flex:1 1 0%;min-width:0;position:relative;font-size:.93em}
 .tbRanks .rkSearch svg{position:absolute;left:.9em;top:50%;transform:translateY(-50%);color:#bbcbce;pointer-events:none}
 .tbRanks .rkSearch input{width:100%;padding-left:2.6em;font-weight:500;border-color:#5a8386;background:#001414b8}
 .tbRanks .rkSearch input::placeholder{color:#a4b4c3}
@@ -56,7 +56,7 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks .rkBounds{margin-top:10px}
 .tbRanks .rkBounds label{gap:7px;flex-direction:row}
 .tbRanks .rkBounds input{width:100px;text-align:right}
-.tbRanks #rkReset{margin-left:auto}
+.tbRanks #rkReset{color:#d8f8f3;border-color:#6c9994;flex:none}
 .tbRanks #rkPanel:not(:empty){margin:12px 2%;color:#ffd784}
 .tbRanks .rkEmpty{text-align:center;padding:52px 6px;color:var(--muted)}
 .tbRanks .rkStamp{padding:3.8cqw 2% 1.3cqw;text-align:right;font-size:clamp(11px,.95cqw,14px);color:#81a39d}
@@ -241,3 +241,37 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 
 .tbRanks #rkGroup:not([hidden]){display:inline-flex;margin:.7em 0 0;padding:.35em .9em;font-weight:700;border:1px solid #63938d;border-radius:6px;background:#0b2425;color:#deefef}
 .tbRanks #rkGroup[aria-pressed=true]{color:#3de4c7;border-color:#0bbca0}
+
+.tbRanks .rkName{grid-template-columns:minmax(0,1fr)}
+.tbRanks :is(.rkTitle,.rkStats,.rkGauge,.rkAccuracy,.rkGo,.rkRunHead>div){min-width:0}
+.tbRanks .rkTitle strong{min-width:0;padding-right:.12em}
+.tbRanks .rkTitle b{flex:none}
+.tbRanks .rkStats span{max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.tbRanks .rkRow[data-branch=true]{cursor:pointer}
+.tbRanks .rkGo .rkVariants{grid-column:span 2;color:var(--mint);border-color:#39cbb6}
+.tbRanks .rkVariants[aria-expanded=true] svg{transform:rotate(180deg)}
+.tbRanks .rkLeaf{margin:12px 0 0 6px;border-left:2px solid #297061;padding-left:14px;overflow-wrap:anywhere}
+.tbRanks .rkLeaf>strong{display:block;color:var(--mint);margin-bottom:6px}
+.tbRanks .rkRunHead{grid-template-columns:minmax(0,1fr) 10% 14% auto auto auto;gap:.7em;font-size:14px}
+.tbRanks .rkRunHead button{padding-inline:.6em}
+.tbRanks [data-pick][aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+.tbRanks #rkChosen:not(:empty){display:flex;gap:6px;flex-wrap:wrap;padding:10px 2% 0}
+.tbRanks #rkChosen button{max-width:100%;font-size:13px;color:var(--mint);height:30px;white-space:nowrap}
+.tbRanks #rkChosen span{overflow:hidden;text-overflow:ellipsis;max-width:40ch}
+.tbRanks #rkGroup{margin-left:2%}
+.tbRanks .rkDetails{font-size:14px;overflow-wrap:anywhere}
+.tbRanks .rkDetailHead strong{min-width:0}
+.tbRanks .rkAccuracy{grid-template-columns:minmax(0,1fr)}
+.tbRanks .rkAccuracy b{padding-inline:.06em}
+.tbRanks .rkGo button{min-width:0}
+.tbRanks .rkEntry[data-tier=line] .rkName{grid-template-columns:34% 66%}
+.tbRanks .rkEntry[data-tier=line] .rkVariants{grid-column:3/-1}
+@container(max-width:1000px){
+ .tbRanks .rkRunHead{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px}
+ .tbRanks .rkRunHead>div:first-child{grid-column:1/-1}
+ .tbRanks .rkRunHead>div:nth-child(3){grid-column:span 2}
+ .tbRanks .rkRunHead button{font-size:11px;padding:0 .1em;gap:2px}
+ .tbRanks .rkGo button{padding-inline:.12em;gap:.1em}
+}
+
+.tbRanks .rkTitle[data-long=true] strong{font-size:clamp(14px,1.32cqw,20px);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}

@@ -1,4 +1,5 @@
-import {scheduleLabel} from './community/rank.mjs'
+import {openPerformance,perfBusy} from './performance'
+import {scheduleLabel,boardLabels} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
@@ -23,8 +24,7 @@ async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean){
  const questions=hub.pack.hash===hash?hub.pack:await invoke<Pack>('get_pack',{hash})
  if(!valid())return
  if(questions.hash!==hash||questions.items.length!==200)throw Error(t('Truth 200 문제집을 확인하세요.','Check the Truth 200 question pack.'))
- const same=new Set(entries.map(e=>e.record.header.profile.name)).size===1
- const names=entries.map(({record:{header:{profile:p}}})=>[same&&p.quant?'':p.name,p.quant,p.bpw?p.bpw.toFixed(2)+' bpw':''].filter(Boolean).join(' · '))
+ const names:string[]=boardLabels(entries.map(e=>e.record.header.profile))
  const lines=entries.map((entry,i)=>{
   const {issue,header:h}=entry.record
   const label=names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' #'+issue:'')
@@ -113,11 +113,13 @@ function mount(){
  const open=board.lines.length>0
  $('#app').innerHTML=`<header><button class="bare" id="home" ${board.running||exportJob?'disabled':''}>${icon('ArrowLeft',16)} ${ranking?t('랭킹','Rankings'):t('프로젝트','Projects')}</button>
  <div class="sep"></div><button id="main" class="bare active backHome">${mark}<span class="clip">${esc(ranking?t('커뮤니티 벤치','Community benchmark'):hub.current?.name||'Truth Benchmark')}</span></button>
- <button id="library" class="bare">${icon('Library')}${t('실행 기록','Library')}</button>
+ <button id="pfOpen" class="bare" style="color:#37e0b2" ${ranking?'hidden':''}>${icon('Activity',16)} Truth Performance</button>
+ <button id="library"  class="bare">${icon('Library')}${t('실행 기록','Library')}</button>
  <div class="tools"><button id="lang" class="bare">${icon('Globe2',16)}${ko?'EN':'한국어'}</button><div class="sep"></div>
  <button id="export" ${!open?'disabled':''}>${icon('Video')}${progress||t('영상 저장','Export video')}</button>
  <button id="new" class="primary">${icon('Link2',17)}${t('서버 연결 · 실행','Connect & run')}</button></div></header>
  <div id="workspace" class="workspace"></div>`
+ $('#pfOpen').onclick=()=>{if(!ranking&&!exportJob)openPerformance(session)}
  $('#home').onclick=()=>home().catch(toast)
  $('#library').onclick=()=>library().catch(toast)
  $('#new').onclick=()=>setup(session,board.lines.some(l=>!l.run.archive&&l.run.settings&&!(l.run as Run&{imported?:boolean}).imported&&remaining(l.items,board.mode.count).total>0))
@@ -159,8 +161,9 @@ async function init(){
  pack=await prepareLibrary()
  void startCommunity().catch(e=>toast(e))
  board=new Board(pack,[],quick)
- hub=new Hub(pack,()=>records,openRecords,()=>board.running||!!exportJob||session.starting||session.jobs.length>0)
+ hub=new Hub(pack,()=>records,openRecords,()=>perfBusy()||board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
+ hub.onPerf=()=>{if(!exportJob)openPerformance(session,true)}
  hub.onRanks=()=>offerOnRanking(()=>communityRanks(openRankingBoard))
  board.onStop=(line,idx)=>session.stop(line,idx)
  board.onDrain=()=>session.setDrain()
@@ -189,7 +192,7 @@ async function init(){
    save();$<HTMLSelectElement>('#videoLang').value=args.find(a=>['ko','en','both'].includes(a))||'both';$('#save').click()
  }
  window.onkeydown=e=>{
-  if(!$('#race')||modal().open||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||!board.lines.length)return
+  if(document.querySelector('.pf')||!$('#race')||modal().open||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||!board.lines.length)return
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();$(e.key==='ArrowLeft'?'#prev':'#next').click()}
   if(e.code==='Space'&&!(e.target instanceof HTMLButtonElement)){e.preventDefault();$('#play').click()}
  }

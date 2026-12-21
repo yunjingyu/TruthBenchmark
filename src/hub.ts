@@ -23,6 +23,7 @@ function make(name:string,mode:Mode,pack:string,runs:Run[]=[],created=Date.now()
  return {id:crypto.randomUUID(),name,ids:runs.map(r=>r.id),pack,mode,created,updated:created}
 }
 export class Hub {
+ onPerf:()=>void=()=>{}
  onRanks:()=>void=()=>{}
  current?:Project
  packs:PackInfo[]=[]
@@ -175,7 +176,7 @@ export class Hub {
  }
  show(){
   this.current=undefined;language(ko)
-  $('#app').innerHTML=`<header class="hubHeader"><div class="brand">${mark} Truth Benchmark</div><div class="tools"><button class="bare" id="hubRanks">${icon('ChartNoAxesCombined',16)}${t('랭킹','Rankings')}</button><button id="hubSettings" class="bare">${icon('Settings2',16)}${t('설정','Settings')}</button><button class="bare" id="hubLang">${icon('Globe2',16)}${ko?'EN':'한국어'}</button></div></header>
+  $('#app').innerHTML=`<header class="hubHeader"><div class="brand">${mark} Truth Benchmark</div><div class="tools"><button class="bare" id="hubPerf" style="color:#39dfba">${icon('Activity',16)} Truth Performance</button><button class="bare" id="hubRanks">${icon('ChartNoAxesCombined',16)}${t('랭킹','Rankings')}</button><button id="hubSettings" class="bare">${icon('Settings2',16)}${t('설정','Settings')}</button><button class="bare" id="hubLang">${icon('Globe2',16)}${ko?'EN':'한국어'}</button></div></header>
    <main class="hub"><section class="hubContent">
     <div class="flow heading"><h1>${t('프로젝트','Projects')} <span>${this.projects.length}</span></h1><div class="row"><button id="hubTokens">${icon('ChartColumn',17)} ${t('프로젝트 간 토큰 비교','Compare project tokens')}</button><button id="importPack">${icon('Upload',16)} ${t('문제집 가져오기','Import pack')}</button><button id="createProject" class="primary">${icon('Plus',19)} ${t('새 프로젝트','New project')}</button></div></div>
     <div class="flow hubBar"><div class="row">${['all','open','done'].map((k,i)=>`<button data-filter="${k}" class="bare">${[t('전체','All'),t('진행 중','In progress'),t('완료','Completed')][i]}</button>`).join('')}</div>
@@ -185,6 +186,7 @@ export class Hub {
     <div id="rows"></div></section></main>
    <footer class="appFoot"><span>${icon('MonitorPlay',15)} Windows x64</span><span>${this.packs.length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
+  $('#hubPerf').onclick=this.onPerf
   $('#hubRanks').onclick=this.onRanks
   $('#aboutApp').onclick=aboutApp
   $('#updateBadge').onclick=aboutApp

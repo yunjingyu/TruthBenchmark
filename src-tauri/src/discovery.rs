@@ -222,14 +222,23 @@ if(Test-Path -LiteralPath $smi){
  $gpu=@(& $smi --query-gpu=index,uuid,name,memory.total,driver_version '--format=csv,noheader,nounits' 2>$null)
  $busy=@(& $smi --query-compute-apps=pid,gpu_uuid '--format=csv,noheader,nounits' 2>$null)
 }
-@{apps=$apps;cards=$gpu;busy=$busy;cpu=(Get-CimInstance Win32_Processor|Select-Object -First 1).Name;ram=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;os=(Get-CimInstance Win32_OperatingSystem).Caption}|ConvertTo-Json -Compress -Depth 5
+$perf=@{}
+if($env:TRUTH_PERF -eq '1'){
+ $perf.memory=@(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { @{speed=$_.ConfiguredClockSpeed;type=$_.SMBIOSMemoryType} })
+ $perf.osBuild=(Get-CimInstance Win32_OperatingSystem).BuildNumber
+ $cpu=Get-CimInstance Win32_Processor|Select-Object -First 1
+ $perf.cores=$cpu.NumberOfCores
+ $perf.threads=$cpu.NumberOfLogicalProcessors
+ if(Test-Path -LiteralPath $smi){$perf.links=@(& $smi --query-gpu=index,pcie.link.gen.current,pcie.link.width.current '--format=csv,noheader,nounits' 2>$null)}
+}
+@{perf=$perf;apps=$apps;cards=$gpu;busy=$busy;cpu=(Get-CimInstance Win32_Processor|Select-Object -First 1).Name;ram=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;os=(Get-CimInstance Win32_OperatingSystem).Caption}|ConvertTo-Json -Compress -Depth 5
 "#;
 #[cfg(windows)]
-async fn machine(port: u16) -> Option<Value> {
+async fn machine(port: u16, perf: bool) -> Option<Value> {
     let root = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
     let mut cmd = tokio::process::Command::new(root.join("WindowsPowerShell/v1.0/powershell.exe"));
     cmd.args(["-NoProfile", "-NonInteractive", "-Command", LOCAL_INFO])
-        .env("TRUTH_PORT", port.to_string())
+        .env("TRUTH_PORT", port.to_string()).env("TRUTH_PERF", if perf {"1"} else {"0"})
         .creation_flags(0x08000000)
         .kill_on_drop(true);
     let o = tokio::time::timeout(Duration::from_secs(12), cmd.output())
@@ -239,7 +248,7 @@ async fn machine(port: u16) -> Option<Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 #[cfg(not(windows))]
-async fn machine(_: u16) -> Option<Value> {
+async fn machine(_: u16, _: bool) -> Option<Value> {
     None
 }
 
@@ -441,8 +450,8 @@ fn disk_file(value: &str) -> Option<PathBuf> {
     }
     Some(path)
 }
-fn add_files(p: &mut Value, a: &Value, root: &Path) {
-    if !community::enabled() {
+fn add_files(p: &mut Value, a: &Value, root: &Path, perf:bool) {
+    if !perf && !community::enabled() {
         return;
     }
     if let Some(path) = source(a).and_then(disk_file) {
@@ -452,7 +461,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path) {
                     p[key] = meta[key].clone()
                 }
             }
-            if !files.is_empty() && community::enabled() {
+            if !perf && !files.is_empty() && community::enabled() {
                 if let Ok(fp) = community::fingerprint(root, files) {
                     p.as_object_mut().unwrap().remove("sizeBytes");
                     p["file"] = fp;
@@ -461,7 +470,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path) {
         }
     }
     if let Some(bin) = a["bin"].as_str().and_then(disk_file) {
-        if community::enabled()
+        if !perf && community::enabled()
             && bin
                 .extension()
                 .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
@@ -482,11 +491,20 @@ pub async fn community_discover(
     if !community::enabled() {
         return Err("Sharing disabled".into());
     }
+    discover(app,url,key,model,false).await
+}
+
+#[tauri::command]
+pub async fn performance_discover(app:tauri::AppHandle,url:String,key:String,model:String)->Result<Value,String>{
+    discover(app,url,key,model,true).await
+}
+
+async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:bool)->Result<Value,String>{
     let endpoint = runner::endpoint(&url, "models")?;
     let local = local(&endpoint);
     let (api, host) = tokio::join!(read_json(endpoint.clone(), &key), async {
         if local {
-            machine(endpoint.port_or_known_default()?).await
+            machine(endpoint.port_or_known_default()?,perf).await
         } else {
             None
         }
@@ -527,11 +545,45 @@ pub async fn community_discover(
             if let Some(hw) = hardware(&host, proc, hit.unwrap_or(&Value::Null)) {
                 p["hardware"] = hw
             }
+            if perf {
+                if let Some(s)=flag(proc,&["--drafter","--spec-type","--draft"]) {
+                    let mode=s.to_lowercase();
+                    if matches!(mode.as_str(),"rit-mtp"|"rit_mtp"|"df2"|"dflash-2"){
+                        let n=flag(proc,&["--spec","--draft-max"]).and_then(|x|x.parse::<u32>().ok()).map(|n|format!(" {n}")).unwrap_or_default();
+                        p["draft"]=json!(format!("{}{}", if mode.starts_with("rit") {"RiT-MTP"} else {"DFlash 2"},n));
+                    }
+                }
+                let mut info=host["perf"].clone();
+                if info.is_object() {
+                    let mut links=Vec::new();
+                    for row in host["cards"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                        let c:Vec<_>=row.split(',').map(str::trim).collect();
+                        if c.len()!=5 { continue }
+                        let pid=proc["pid"].to_string();
+                        let owned=host["busy"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                            .any(|r|r.split_once(',').is_some_and(|(id,gpu)|id.trim()==pid && gpu.trim()==c[1]));
+                        if owned {
+                            for link in info["links"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                                let v:Vec<_>=link.split(',').map(str::trim).collect();
+                                if v.len()==3 && v[0]==c[0] { links.push(format!("PCIe {} ×{}",v[1],v[2])); }
+                            }
+                        }
+                    }
+                    info["links"]=json!(links);
+                    p["system"]=info;
+                    p["cpu"]=host["cpu"].clone();p["os"]=host["os"].clone();p["ram"]=host["ram"].clone();
+                }
+                p["defaults"]=json!({});
+                for name in ["temperature","top_p","top_k","min_p","seed","repeat_penalty","frequency_penalty","presence_penalty","n_ctx","n_predict"] {
+                    let v=&props["default_generation_settings"]["params"][name];
+                    if v.is_number(){p["defaults"][name]=v.clone();}
+                }
+            }
             if let Ok(dir) = app.path().app_local_data_dir() {
                 let a = proc.clone();
                 let mut out = p.clone();
                 if let Ok(profile) = tauri::async_runtime::spawn_blocking(move || {
-                    add_files(&mut out, &a, &dir.join("fingerprints"));
+                    add_files(&mut out, &a, &dir.join("fingerprints"),perf);
                     out
                 })
                 .await
@@ -541,7 +593,7 @@ pub async fn community_discover(
             }
         }
     }
-    if !community::enabled() {
+    if !perf && !community::enabled() {
         return Err("Sharing disabled".into());
     }
     Ok(json!({"profile":p,"local":local}))

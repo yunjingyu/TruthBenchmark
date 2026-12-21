@@ -5,7 +5,7 @@ export type Mode={kind:'quick'|'standard'|'custom'|'archive',count:number,need:n
 export type Settings={lanes?:number,execution?:'serial'|'parallel'|'independent',concurrency?:number,start?:number,end?:number,max_tokens:number,temperature:number,top_p:number,seed:number,extra?:Record<string,unknown>}
 export type Run={app?:string,id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,imported?:boolean,settings?:Settings,endpoint?:string}
 export type PublishedAttempt={mode:Mode,detail:Detail|null,regrade?:()=>Promise<string>}
-export type Attempt={published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
+export type Attempt={aggregate?:boolean,published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
 export type Detail={text:string,reasoning:string,points?:[number,number,number,(number|null)?][]}
 export type Question={custom?:boolean,id:string,ko:string,en:string,category:string,source:string,source_id:string,prompt:string,seeds:number[],difficulty?:string,platform?:string,domain?:string,grader:string}
 export type PackInfo={hash:string,name:string,kind:'truth200'|'custom',count:number,active:boolean}
@@ -23,6 +23,9 @@ export const group=(run:Run,attempts:Attempt[],size=200):Line=>{
 }
 export const counted=(a:Attempt)=>!!a&&['pass','fail','limit'].includes(a.status)
 export function score(row:Attempt[],m:Mode):View{
+ // A published aggregate already contains the final verdict for the question.
+ if(row.length===1&&row[0]?.aggregate&&row[0].source==='published-aggregate'&&counted(row[0]))
+  return {status:row[0].status,tokens:row[0].tokens}
  const published=row[0]?.published
  if(published)m=published.mode
  const a=row.slice(0,m.count).filter(Boolean),done=a.filter(counted),working=a.some(x=>x.status==='running')

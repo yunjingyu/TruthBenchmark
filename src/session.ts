@@ -1,3 +1,4 @@
+import {beforeTruth,perfBusy} from './performance'
 import {observe,endObservation,type SlotSample} from './live'
 import {version} from '../package.json'
 import {pendingCommunityRun,beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
@@ -661,7 +662,13 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    if(!conns.length||conns.some(x=>!x.url||!x.model))throw Error('URL / Model ID')
    const m:Mode={kind:inp('kind').value as Mode['kind'],count:n('count'),need:n('need')}
    sessionStorage.setItem(sessionKey,loopbackEndpoint(conns[0].url)||'')
+   if(perfBusy())return
+   if(!resume&&b.pack.kind==='truth200'){
+    session.starting=true
+    await new Promise<void>(done=>{modal().addEventListener('close',()=>done(),{once:true});modal().close()})
+    try{if(!await beforeTruth(session,conns))return}finally{session.starting=false}
+   }
    await session.launch(conns,m,resume||inp('keep')?.checked?b.lines:[])
-  }catch(err){$('#setupError').textContent=String(err);put.disabled=false}
+  }catch(err){if($('#setupError')&&modal().open){$('#setupError').textContent=String(err);put.disabled=false}else toast(err)}
  }
 }

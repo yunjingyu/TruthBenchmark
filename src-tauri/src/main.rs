@@ -60,9 +60,19 @@ fn main(){
  .manage(video::VideoState::default()).manage(grade::Grader::default())
  .setup(|app|{app.manage(store::Db::open(app.handle()).map_err(std::io::Error::other)?);Ok(())})
  .invoke_handler(tauri::generate_handler![
-    discovery::community_discover,github_login::community_login,community::community_enabled,community::community_github,community::community_read,community::community_file,community::community_unchanged,community::community_hardware,bootstrap::public_setup,bootstrap::public_build,bootstrap::prepare_truth,pack::list_packs,pack::import_pack,pack::select_pack,grade::get_pack,grade::grade_answer,runner::models,runner::generate,runner::cancel_request,
+    performance_image,runner::performance_tokens,discovery::performance_discover,discovery::community_discover,github_login::community_login,community::community_enabled,community::community_github,community::community_read,community::community_file,community::community_unchanged,community::community_hardware,bootstrap::public_setup,bootstrap::public_build,bootstrap::prepare_truth,pack::list_packs,pack::import_pack,pack::select_pack,grade::get_pack,grade::grade_answer,runner::models,runner::generate,runner::cancel_request,
     store::list_projects,store::delete_project,store::save_project,store::project_counts,store::list_runs,store::load_attempts,store::load_detail,store::save_run,store::save_attempt,store::export_record,store::import_record,
     updates::check_update,updates::download_update,updates::install_update,updates::staged_update,updates::update_result,
     component_notices,startup_options,save_video,video::encoder_status,video::prepare_encoder,video::video_start,video::video_frame,video::video_finish,video::video_cancel])
  .run(context).expect("Truth Benchmark failed to start");
+}
+
+#[tauri::command]
+async fn performance_image(request:tauri::ipc::Request<'_>)->Result<bool,String>{
+ let tauri::ipc::InvokeBody::Raw(bytes)=request.body() else {return Err("Expected PNG".into())};
+ if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len()>32*1024*1024 {return Err("Invalid PNG".into())}
+ let Some(file)=rfd::AsyncFileDialog::new().add_filter("PNG",&["png"]).set_file_name("Truth-Performance.png").save_file().await else{return Ok(false)};
+ if !file.path().extension().is_some_and(|x|x.eq_ignore_ascii_case("png")) {return Err("PNG only".into())}
+ std::fs::write(file.path(),bytes).map_err(|e|e.to_string())?;
+ Ok(true)
 }

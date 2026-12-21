@@ -7,10 +7,10 @@ type Filter='split'|'limit'|'wrong'|'all'
 const stamp=(s:string)=>'<span class="verdict '+s+'">'+verdict(s)+'</span>'
 
 type External={projects:string[],m:number,rep?:number,back:()=>void}
-export function compareAnswers(board:Board,external?:External){
+export function compareAnswers(board:Board,external?:External,allQuestions=false){
  board.pause()
  const {pack,lines,mode}=board
- let idx=board.idx,active:Filter=external?'all':'split',term='',filtered:number[]=[]
+ let idx=board.idx,active:Filter=external||allQuestions?'all':'split',term='',filtered:number[]=[]
  const reps=new Map<number,number>(), versions=new Map<number,number>()
  const getView=(m:number,i:number)=>{
   const row=lines[m].items[i],rep=external?.rep

@@ -1,0 +1,177 @@
+import {Channel,invoke} from '@tauri-apps/api/core'
+import {t} from './ui'
+import type {Settings} from './domain'
+
+export const tasks={
+ conv:['Conversation','대화','Explain how a B-tree differs from an LSM tree, with a worked example of each. About 600 words.',1200,0.6],
+ struct:['Structured','구조화 출력','Output a JSON array of 200 objects, no prose, no fence. Keys in order: "id" (1..200), "name" ("item_"+id), "category" (cycle alpha,beta,gamma,delta), "value" (id*7), "active" (true if id even), "tags" (["t1","t2"]). Start with [ end with ].',8192,0],
+ prose:['Prose','산문','Write an essay on the Odyssey.',1200,0.6],
+ chat:['Real Chat','실제 채팅','Explain the Navier–Stokes equations in detail using at least 5,000 characters.',8192,0.6]
+} as const
+export const defaults=['conv','struct','prose','p16','chat']
+export const menu=['conv','struct','prose','p4','p8','p16','p32','p64','p128','chat','c1','c2','c4','c8','c16','sustain']
+export const title=(k:string)=>{
+ const f=tasks[k as keyof typeof tasks]
+ return f?t(f[1],f[0]):k==='sustain'?t('지속 성능','Sustained'):k[0]==='p'?k.slice(1)+'K':k.slice(1)+t('개','×')
+}
+export type Endpoint={model:string,label:string,key:string,url:string}
+export type Plan={keys:string[],seed:number,custom?:Settings,minutes:number}
+export type Point={ms:number,n?:number,speed?:number,chars:number}
+export type Reply={
+ text:string,reasoning:string,finish?:string,tokens?:number,prompt_tokens?:number,first_ms?:number,
+ elapsed_ms?:number,prefill_tps?:number,decode_tps?:number,source?:string,more?:Record<string,number>,
+ trace:Point[],error?:string,start:number,end?:number
+}
+export type Row={key:string,prompt:string,config:Settings,answers:Reply[],duration:number,done:boolean,error?:string}
+export type Result={id:string,project:string,created:number,model:string,label:string,plan:Plan,rows:Row[],state:'running'|'done'|'partial',profile:Record<string,any>,local?:boolean,suite:string}
+export function saveRecord(r:Result){
+ return db('readwrite',s=>s.put(r))
+}
+export const history=()=>db<Result[]>('readonly',s=>s.getAll()).then(a=>a.sort((x,y)=>y.created-x.created))
+function db<T>(mode:IDBTransactionMode,fn:(s:IDBObjectStore)=>IDBRequest<T>){
+ return new Promise<T>((resolve,reject)=>{
+  const open=indexedDB.open('truth-performance',1)
+  open.onupgradeneeded=()=>open.result.createObjectStore('scores',{keyPath:'id'})
+  open.onerror=()=>reject(open.error)
+  open.onsuccess=()=>{
+   const d=open.result,tx=d.transaction('scores',mode),q=fn(tx.objectStore('scores'))
+   tx.oncomplete=()=>{d.close();resolve(q.result)}
+   tx.onabort=()=>{d.close();reject(tx.error)}
+  }
+ })
+}
+export function settings(k:string,p:Plan):Settings{
+ const f=tasks[k as keyof typeof tasks]||tasks.conv,prefill=k.startsWith('p')&&k!=='prose'
+ if(p.custom)return {...p.custom,max_tokens:prefill?32:p.custom.max_tokens,temperature:prefill?0:p.custom.temperature}
+ return {max_tokens:prefill?32:f[3],temperature:prefill?0:f[4],seed:p.seed,top_p:k==='chat'?.95:1,extra:{chat_template_kwargs:{enable_thinking:false},...(k==='chat'?{top_k:20}:{})}}
+}
+function filler(size:number){
+ let a=20260910,s=''
+ const random=()=>{a=(Math.imul(a,1664525)+1013904223)>>>0;return a}
+ const names='ba ko ne tri su mx dh ra qu li vo ze pro net sync dat mon gw ssl rpc ftp smt ldap ntp x11'.split(' ')
+ const pick=()=>names[random()%names.length]
+ while(s.length<size)s+=pick()+pick()+pick()+'\t\t'+(random()%65535+1)+'/'+(random()%2?'tcp':'udp')+'\t\t# service '+pick()+'\n'
+ return s.slice(0,size)
+}
+const isPrefill=(k:string)=>/^p\d+$/.test(k)
+async function input(k:string,e:Endpoint,r:Result,signal:AbortSignal){
+ if(!isPrefill(k))return (tasks[k as keyof typeof tasks]||tasks.conv)[2]
+ const target=+k.slice(1)*1024,ctx=Number(r.profile.context)||Infinity
+ if(target>ctx)throw Error(t('문맥 한도 초과','Context unavailable'))
+ const head='Document '+crypto.randomUUID()+':\n',tail='\n\nIn one sentence, what is this document?'
+ const want=Math.min(target-128,ctx-160)
+ let chars=Math.round(want*2),text=''
+ for(let i=0;i<5;i++){
+  signal.throwIfAborted()
+  text=head+filler(chars)+tail
+  if(!r.local)break
+  const n=await invoke<number|null>('performance_tokens',{...e,content:text})
+  if(!n||Math.abs(n-want)<=32)break
+  chars=Math.min(target*5,Math.max(32,Math.floor(chars*want/n)))
+ }
+ return text
+}
+export const complete=(a:Reply)=>!!a.finish&&!a.error&&!a.finish.startsWith('loop_')
+export const mean=(a:number[])=>a.length?a.reduce((x,y)=>x+y,0)/a.length:undefined
+export const good=(row?:Row)=>row?.done&&!row.error&&row.answers.length&&row.answers.every(complete)
+export function rate(row?:Row){
+ if(!row||row.error||!row.answers.length)return
+ const a=row.answers
+ if(isPrefill(row.key))return a[0].prefill_tps
+ if(/^c\d+$/.test(row.key)||row.key==='sustain'){
+  if(!row.done||!good(row)||!row.duration||a.some(x=>x.tokens==null))return
+  return a.reduce((n,x)=>n+x.tokens!,0)*1000/row.duration
+ }
+ return a[0].decode_tps
+}
+export function peak(a:Reply){
+ let best:number|undefined,j=0
+ const points=a.trace.filter(x=>x.n!=null)
+ for(const p of points){
+  while(points[j+1]?.ms<=p.ms-3000)j++
+  const dt=p.ms-points[j].ms
+  if(dt>=3000&&dt<3500)best=Math.max(best||0,1000*(p.n!-points[j].n!)/dt)
+ }
+ return best
+}
+export function summary(r:Result){
+ const base=r.rows.filter(x=>['conv','struct','prose'].includes(x.key)&&good(x))
+ const replies=base.map(x=>x.answers[0])
+ const a=replies.length?replies:r.rows.filter(x=>x.key==='chat'&&good(x)).map(x=>x.answers[0])
+ const times=a.flatMap(x=>x.first_ms!=null?[x.first_ms]:[]).sort((x,y)=>x-y)
+ const n=times.length
+ const known=a.length&&a.every(x=>x.tokens!=null)
+ const total=known?a.reduce((s,x)=>s+x.tokens!,0):undefined
+ const seconds=a.reduce((s,x)=>s+(x.more?.predicted_ms?x.more.predicted_ms/1000:x.decode_tps?x.tokens!/x.decode_tps:NaN),0)
+ const speeds=a.flatMap(x=>peak(x)??[])
+ const draft=a.length&&a.every(x=>x.more?.draft_proposed&&x.more.draft_accepted!=null)
+ const acceptance=draft&&a.every(x=>x.more!.draft_proposed>=x.more!.draft_accepted)?a.reduce((s,x)=>s+x.more!.draft_accepted,0)/a.reduce((s,x)=>s+x.more!.draft_proposed,0)*100:undefined
+ return {total,avg:total&&seconds?total/seconds:undefined,peak:speeds.length?Math.max(...speeds):undefined,first:n?(times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2:undefined,acceptance}
+}
+export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSignal,draw:(r:Result)=>void){
+ const r:Result={id:crypto.randomUUID(),project,model:e.model,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
+ draw(r)
+ signal.throwIfAborted()
+ const {profile,local}=await invoke<{profile:Result['profile'],local:boolean}>('performance_discover',{...e})
+ r.profile=profile;r.local=local
+ for(const k of plan.keys){
+  signal.throwIfAborted()
+  const row:Row={key:k,config:settings(k,plan),prompt:'',answers:[],done:false,duration:0}
+  r.rows.push(row);draw(r)
+  try{
+   row.prompt=await input(k,e,r,signal)
+   signal.throwIfAborted()
+   const begin=performance.now()
+   async function one(i:number){
+    const id=crypto.randomUUID(),stream=new Channel<any>()
+    const a:Reply={text:'',reasoning:'',trace:[],start:performance.now()-begin}
+    row.answers.push(a)
+    let chars=0,closed=false,prefillComplete=false
+    const started=performance.now()
+    stream.onmessage=d=>{
+     if(closed||signal.aborted)return
+     a.text+=d.text||'';a.reasoning+=d.reasoning||'';chars+=Array.from(d.text||'').length
+     if(d.live?.source==='slots'&&d.live?.prefill_tps)prefillComplete=true
+     const n=d.live?.tokens??d.tokens
+     if(n!=null&&n>=(a.tokens??0))a.tokens=n
+     a.decode_tps=d.live?.decode_tps??d.decode_tps??a.decode_tps
+     a.prefill_tps=d.live?.prefill_tps??d.prefill_tps??a.prefill_tps
+     a.first_ms=d.first_ms??a.first_ms
+     const last=a.trace.at(-1)
+     const ms=Math.max(last?.ms||0,d.ms||performance.now()-started)
+     if(!last||ms-last.ms>=100||d.live?.tokens!=null){
+      a.trace.push({ms,n:a.tokens,speed:a.decode_tps,chars})
+      draw(r)
+     }
+    }
+    const stop=()=>void invoke('cancel_request',{id}).catch(console.error)
+    signal.addEventListener('abort',stop,{once:true})
+    try{
+     const out=await invoke<Reply>('generate',{config:{...row.config,model:e.model,url:e.url,key:e.key,id},seed:(row.config.seed+i)>>>0,prompt:row.prompt,stream})
+     if(!signal.aborted){
+      const lastPrefill=a.prefill_tps
+      Object.assign(a,out)
+      if(!a.prefill_tps&&lastPrefill&&prefillComplete)a.prefill_tps=lastPrefill
+      a.trace.push({ms:out.elapsed_ms!,n:out.tokens,speed:out.decode_tps,chars:Array.from(out.text).length})
+     }
+    }catch(err){a.error=String(err)}
+    finally{closed=true;signal.removeEventListener('abort',stop);a.end=performance.now()-begin}
+   }
+   if(k==='sustain'){
+    do{await one(row.answers.length)}while(!signal.aborted&&complete(row.answers.at(-1)!)&&performance.now()-begin<plan.minutes*60000)
+   }else await Promise.all(Array.from({length:/^c\d+$/.test(k)?+k.slice(1):1},(_,i)=>one(i)))
+   row.duration=performance.now()-begin
+   if(signal.aborted){r.rows.pop();signal.throwIfAborted()}
+   if(!row.answers.every(complete))row.error=row.answers.find(x=>x.error)?.error||t('반복 생성','Generation loop')
+   if(isPrefill(k)){
+    const n=row.answers[0].prompt_tokens
+    if(!row.error&&n&&Math.abs(n/(+k.slice(1)*1024)-1)>.05)row.error=t('입력 길이 불일치','Input length mismatch')+' · '+n
+   }
+  }catch(err){signal.throwIfAborted();row.error=String(err)}
+  row.done=true;draw(r)
+  await saveRecord({...r,state:'partial'})
+ }
+ r.state=r.rows.every(good)?'done':'partial'
+ await saveRecord(r);draw(r)
+ return r
+}
