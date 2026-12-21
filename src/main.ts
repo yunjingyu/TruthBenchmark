@@ -1,6 +1,6 @@
 import {guide} from './guide'
 import {openPerformance,perfBusy} from './performance'
-import {scheduleLabel,boardLabels} from './community/rank.mjs'
+import {scheduleLabel,boardLabels,displayModelName} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
@@ -9,7 +9,7 @@ import {startUpdates} from './updates'
 import {invoke} from '@tauri-apps/api/core'
 import {Board} from './board'
 import {Session,setup} from './session'
-import {archive,Attempt,remaining,group,modeName,Mode,Pack,quick,Run,standard} from './domain'
+import {archive,Attempt,resumeCount,group,modeName,Mode,Pack,quick,Run,standard} from './domain'
 import {$,btn,custom,dialog,esc,icon,ko,language,mark,modal,t,toast} from './ui'
 import {saveVideo, exportJob, progress} from './videoDialog'
 import {compareTokens} from './tokenCompare'
@@ -29,7 +29,7 @@ async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean){
  const lines=entries.map((entry,i)=>{
   const {issue,header:h}=entry.record
   const label=names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' #'+issue:'')
-  return group({id:'community-'+issue,label,model:h.profile.name,created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},publicAttempts(entry),200)
+  return group({id:'community-'+issue,label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},publicAttempts(entry),200)
  })
  const list=$('#communityRanks')
  ranking={local:board,entries,list,scroll:list.scrollTop,lang:ko}
@@ -123,7 +123,7 @@ function mount(){
  $('#pfOpen').onclick=()=>{if(!ranking&&!exportJob)openPerformance(session)}
  $('#home').onclick=()=>home().catch(toast)
  $('#library').onclick=()=>library().catch(toast)
- $('#new').onclick=()=>setup(session,board.lines.some(l=>!l.run.archive&&l.run.settings&&!(l.run as Run&{imported?:boolean}).imported&&remaining(l.items,board.mode.count).total>0))
+ $('#new').onclick=()=>setup(session,board.lines.some(l=>resumeCount(l,board.mode)>0))
  $('#export').onclick=save
  $('#main').onclick=()=>{if(open)$('#follow').click()}
  $('#lang').onclick=()=>{language(!ko);mount()}

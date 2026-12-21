@@ -48,6 +48,17 @@ export const langSource=(x:Question,idx:number,ko:boolean)=>{
  return 'IFEval   /   #'+(idx-149)
 }
 export const color=(line:Line,i:number)=>palette[({'ref-iq3':0,'ref-official':1,'ref-r8':2} as Record<string,number>)[line.run.id]??i%palette.length]
+export function runBounds(run:Run,size:number){
+ const start=Math.max(0,run.settings?.start??0)
+ const end=Math.min(size,(run.settings?.end??size-1)+1)
+ return {start,end}
+}
+export function resumeCount(line:Line,mode:Mode){
+ const {run,items}=line
+ if(!run.settings||run.archive||run.imported||mode.kind==='archive'||run.mode.kind==='archive')return 0
+ const {start,end}=runBounds(run,items.length)
+ return remaining(items,mode.count,start,end).total
+}
 export function remaining(items:Attempt[][],count:number,start=0,end=items.length){
  let total=0,first=-1
  for(let i=start;i<end;i++){

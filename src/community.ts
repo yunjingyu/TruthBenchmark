@@ -25,11 +25,15 @@ const status=(id:string,msg:string)=>{const j=read(job+id);if(j)localStorage.set
 const active=new Set<string>()
 let epoch=0
 const clean=(v:string)=>v.length<=160&&!/[<>\\\n\r]|:\/\/|bearer |sk-|gh[pousr]_/i.test(v)
+function requireModelName(name:unknown){
+ if(typeof name!=='string'||!name.trim()||/^unnamed model$/i.test(name.trim()))throw Error(t('공개 등록 전에 설정에서 모델명을 지정하세요.','Set a model name in Settings before sharing.'))
+}
 async function reserve(id:string){
  const j=read(job+id)
  if(!j||j.gist||!prefs().enabled||read(receipt+id))return
  if(await gh('account')!==j.user)throw Error('GitHub account changed')
  if(read(job+id)?.header.nonce!==j.header.nonce||!prefs().enabled)return
+ requireModelName(j.header.profile?.name)
  const r=await gh('begin',{data:JSON.stringify(j.header)})
  const current=read(job+id)
  if(current&&r.user===current.user)localStorage.setItem(job+id,JSON.stringify({...current,gist:r.gist,online:!current.finished&&!current.offline,msg:''}))
@@ -71,6 +75,7 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
   if(profile.file&&profile.params)profile.bpw=Number((8*profile.file.bytes/profile.params).toFixed(5))
   if(!profile.name||!profile.engine)throw Error('No public model metadata')
  }
+ requireModelName(profile.name)
  if(ticket!==epoch||!prefs().enabled)return
  if(resume){
   const prev=read(key)
@@ -319,6 +324,7 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
     reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue;return
    }
    if(!j.gist){
+    requireModelName(j.header.profile?.name)
     const g=await gh('begin',{data:JSON.stringify(j.header)})
     if(g.user!==j.user)throw Error('GitHub account changed')
     j.gist=g.gist

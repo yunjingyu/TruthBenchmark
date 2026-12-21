@@ -4,7 +4,7 @@ import {scheduleLabel} from './community/rank.mjs'
 import {raceGridHit} from './race'
 import {boardHit, rowTarget, type Target} from './navigation'
 import {drawRace,makeTimeline,type RaceData} from './race'
-import {color,counted,Detail,langSource,Line,Mode,number as num,Pack,results,doneCount} from './domain'
+import {color,resumeCount,Detail,langSource,Line,Mode,number as num,Pack,results,doneCount} from './domain'
 import {Inspector} from './panel'
 import {$,t,ko,btn,esc,icon,modeHelp,modeSelect,toast} from './ui'
 export class Board{
@@ -100,7 +100,7 @@ export class Board{
   const run=this.running
   this.watchSize()
   const all=this.lines.map(l=>doneCount(l,this.mode))
-  const target=this.lines.filter(l=>!l.run.archive&&!(l.run as any).imported).reduce((sum,l)=>sum+l.items.reduce((s,x)=>s+Math.max(0,this.mode.count-x.slice(0,this.mode.count).filter(counted).length),0),0)
+  const target=this.lines.reduce((sum,l)=>sum+resumeCount(l,this.mode),0)
   $('#state').className='pill'+(run?' live':'')
   $('#state').innerHTML=icon(run?'Radio':'History',15)+(run?t('실시간','Live'):t('저장 기록','Replay'))
   const independent=this.lines.some(l=>l.run.settings?.execution==='independent')
@@ -132,7 +132,7 @@ export class Board{
    $('#transport [data-track="'+i+'"]').after(links)
   })
   if(!run)this.lines.forEach((line,i)=>{
-   if(line.run.archive||!line.run.settings||(line.run as Line['run']&{imported?:boolean}).imported||all[i]===this.size)return
+   if(!resumeCount(line,this.mode))return
    const link=document.createElement('button')
    link.type='button';link.className='tiny bare lineLink'
    link.title=line.run.label+' · '+t('서버 연결','Connect server')

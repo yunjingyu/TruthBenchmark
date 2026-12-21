@@ -1,5 +1,5 @@
 import {invoke} from '@tauri-apps/api/core'
-import {type Line,type Mode,remaining,loopbackEndpoint} from './domain'
+import {type Line,type Mode,resumeCount,loopbackEndpoint} from './domain'
 import {$,dialog,esc,icon,opt,t,toast} from './ui'
 import './profiles.css'
 
@@ -92,8 +92,7 @@ export function linkProfile(project:string,line:Line,mode:Mode|undefined,id:stri
 }
 
 function editable(l:Line,mode?:Mode){
- return !!l.run.settings&&!l.run.archive&&!(l.run as typeof l.run&{imported?:boolean}).imported&&
-  remaining(l.items,(mode||l.run.mode).count).total>0
+ return resumeCount(l,mode||l.run.mode)>0
 }
 function link(book:Book,line:Line,mode:Mode|undefined,id:string){
  if(line.live||!editable(line,mode))throw Error(t('진행 중이거나 완료된 기록은 변경할 수 없습니다.','Cannot reassign a running or completed run.'))
@@ -134,7 +133,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
  dialog(t('모델 서버 프로필','Model server profiles'),`
  <section id="projectProfiles" class="padded stack">
   ${back?'<div><button type="button" id="backToRun" class="tiny bare">'+icon('ArrowLeft',15)+t('서버 연결 · 실행','Connect & run')+'</button></div>':''}
-  ${ordered.length?`<div class="flow"><strong>${t('이 프로젝트의 모델','Project models')}</strong><small>${t('이어서 실행할 때 적용','Used when resuming')}</small></div>
+  ${ordered.length?`<div class="flow"><strong>${t('이 프로젝트의 모델','Project models')}</strong><small>${pending.length?t('이어서 실행할 때 적용','Used when resuming'):''}</small></div>
    <div id="profileBindings"></div>`:''}
   <div class="flow"><span class="note">${t('이 프로젝트에서만 사용합니다. API 키는 저장하지 않습니다.','For this project only. API keys are never stored.')}</span>
    <button class="tiny" id="profileNew">${icon('Plus',15)}${t('새 프로필','New profile')}</button></div>

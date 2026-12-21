@@ -52,6 +52,17 @@ fn public_name(id: &str) -> String {
     id.to_owned()
 }
 
+// Only accept a bare Basalt API ID. Never derive a public name from a local path.
+fn model_label(model: &str) -> String {
+    let id = model.trim();
+    if !id.contains(['/', '\\', ':']) && !id.contains("..")
+        && id.to_ascii_lowercase().ends_with(".basalt")
+    {
+        return public_name(&id[..id.len() - ".basalt".len()]);
+    }
+    public_name(model)
+}
+
 fn first<'a>(o: &'a Value, names: &[&str]) -> Option<&'a str> {
     names
         .iter()
@@ -134,7 +145,7 @@ fn matching<'a>(data: &'a Value, model: &str) -> (Option<&'a Value>, usize) {
     (if hits.next().is_none() { one } else { None }, rows.len())
 }
 fn api_profile(model: &str, entry: &Value) -> Value {
-    let mut p = json!({"name":public_name(model),"engine":"Unknown"});
+    let mut p = json!({"name":model_label(model),"engine":"Unknown"});
     let owner = entry["owned_by"]
         .as_str()
         .unwrap_or("")
@@ -602,6 +613,21 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ogre_model_label() {
+        for (id, label) in [
+            ("QB2-R8.basalt", "QB2-R8"),
+            ("Qwen4-35B-A3B-QB2-R8.BASALT", "Qwen4-35B-A3B-QB2-R8"),
+            ("org/Model-35B", "Model-35B"),
+            ("D:/models/QB2-R8.basalt", "Unnamed model"),
+            (r"D:\models\QB2-R8.basalt", "Unnamed model"),
+            ("private/x.basalt", "Unnamed model"),
+            ("sk-test.basalt", "Unnamed model"),
+            (".basalt", "Unnamed model"),
+        ] {
+            assert_eq!(api_profile(id, &json!({"owned_by":"ogre"}))["name"], label);
+        }
+    }
     #[test]
     fn discovery_public_fields_only() {
         for id in [

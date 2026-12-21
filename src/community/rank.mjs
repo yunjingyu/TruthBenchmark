@@ -18,9 +18,12 @@ const formatSuffix=/[\s_.:·(+-]+((?:I|T)?Q[1-8](?:[_-](?:K(?:[_-](?:XXS|XS|S|M|
 const packSuffix=/[\s_.:·(-]+(QB\d+(?:[\s_-]+R\d+)?|GSQ(?:[\s_-]+RCO)?|UD)\)?$/i
 const bpwSuffix=/[\s_:·(-]+(\d{1,3}(?:\.\d+)?)\s*bpw\)?$/i
 const ggufSuffix=/(?:-\d{5}-of-\d{5})?[\s_.:-]+GGUF$/i
+export function displayModelName(p){
+ return norm(p.name)==='unnamed model'&&p.file?.sha==='09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0'?'Qwen4-35B-A3B':p.name
+}
 function modelParts(p){
  if(profileLabels.has(p))return profileLabels.get(p)
- const raw=p.name.normalize('NFKC').trim().replace(/[–—]/g,'-')
+ const raw=displayModelName(p).normalize('NFKC').trim().replace(/[–—]/g,'-')
  const slash=raw.lastIndexOf('/')
  let name=raw.slice(slash+1).trim()||raw,format='',pack='',bits
  for(;;){

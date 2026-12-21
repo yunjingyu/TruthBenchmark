@@ -4,7 +4,7 @@ import {version} from '../package.json'
 import {pendingCommunityRun,beginCommunity,finishCommunity,pendingRecipe,consumeRecipe,offerAfterRun} from './community'
 import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
-import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, remaining, loopbackEndpoint, quick, standard } from './domain'
+import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, resumeCount, runBounds, remaining, loopbackEndpoint, quick, standard } from './domain'
 import {$,dialog,esc,icon,modal,modeHelp,modeSelect,t,toast,verdict} from './ui'
 import {baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
 
@@ -412,7 +412,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  if(session.jobs.length||session.starting)return
  let profiles:Profile[]=[]
  try{profiles=projectProfiles(project,b.lines)}catch(e){toast(e)}
- const eligible=b.lines.filter(l=>l.run.settings&&!(l.run as Run & {imported?:boolean}).imported&&!l.run.archive&&l.items.some(r=>r.slice(0,b.mode.count).filter(counted).length<b.mode.count))
+ const eligible=b.lines.filter(l=>resumeCount(l,b.mode)>0)
  const pending=resume?eligible:[]
  if(resume&&!pending.length){toast(t('이어서 실행할 기록이 없습니다.','Nothing to resume.'));return}
  const recipe=!resume&&b.pack.kind==='truth200'?pendingRecipe?.header:null
@@ -443,16 +443,20 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  $('#newTab').onclick=()=>{if(resume)setup(session,false)}
  if($('#profileTab'))$('#profileTab').onclick=()=>manageProfiles(project,b.lines,b.mode,focus,()=>setup(session,resume,focus))
  const findExisting=async()=>{
+  if(b.lines.length&&!eligible.length)return
   const [runs,stats]=await Promise.all([invoke<Run[]>('list_runs'),invoke<Record<string,{byQuestion:number[]}>>('project_counts')])
   if(!form.isConnected)return
-  const candidates=runs.filter(r=>r.pack===b.pack.hash&&r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported&&!b.lines.some(x=>x.run.id===r.id)).map(r=>{
-   const done=stats[r.id]?.byQuestion.reduce((n,v)=>n+Math.min(v,b.mode.count),0)??0
+  const candidates=runs.filter(r=>r.pack===b.pack.hash&&r.mode.kind!=='archive'&&r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported&&!b.lines.some(x=>x.run.id===r.id)).map(r=>{
+   const {start,end}=runBounds(r,size)
+   const count=Math.min(r.mode.count,b.mode.count)
+   const total=(end-start)*count
+   const done=stats[r.id]?.byQuestion.slice(start,end).reduce((n,v)=>n+Math.min(v,count),0)??0
    const replace=b.lines.find(l=>l.run.model===r.model&&l.items.every(row=>!row.some(counted)))
-   return {r,done,replace}
-  }).filter(x=>x.done&&x.done<size*b.mode.count&&(!resume||x.replace))
+   return {r,done,total,replace}
+  }).filter(x=>x.done&&x.done<x.total&&(!resume||x.replace))
   if(!candidates.length)return
   const host=$('#savedTargets');host.hidden=false
-  host.innerHTML='<strong>'+t('이어서 풀 수 있는 기록','Saved progress')+'</strong>'+candidates.map(({r,done},i)=>'<div class="flow"><span>'+esc(r.label)+' · '+done+' / '+(size*b.mode.count)+' · '+r.settings!.max_tokens.toLocaleString()+t(' 토큰',' tokens')+'</span><button type="button" class="tiny" data-pick="'+i+'">'+icon('Link2',14)+t('기록 연결','Attach')+'</button></div>').join('')+(candidates.filter(c=>c.replace).length>1?'<button type="button" class="primary tiny" id="attachAll">'+t('같은 모델의 진행 기록 모두 연결','Attach progress for matching models')+'</button>':'')
+  host.innerHTML='<strong>'+t('이어서 풀 수 있는 기록','Saved progress')+'</strong>'+candidates.map(({r,done,total},i)=>'<div class="flow"><span>'+esc(r.label)+' · '+done+' / '+total+' · '+r.settings!.max_tokens.toLocaleString()+t(' 토큰',' tokens')+'</span><button type="button" class="tiny" data-pick="'+i+'">'+icon('Link2',14)+t('기록 연결','Attach')+'</button></div>').join('')+(candidates.filter(c=>c.replace).length>1?'<button type="button" class="primary tiny" id="attachAll">'+t('같은 모델의 진행 기록 모두 연결','Attach progress for matching models')+'</button>':'')
   const attach=async(selected:typeof candidates)=>{
    try{
     const updated=b.lines.slice()
