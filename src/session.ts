@@ -228,7 +228,12 @@ export class Session{
      // Keep the visible slot provisional until the complete, graded row has
      // committed. Neither errors nor a partial answer are a scored attempt.
      const final:Attempt={...a}
-     if(a.finish==='length'||a.finish==='max_tokens'){
+     if(a.finish==='loop_reasoning'||a.finish==='loop_answer'){
+      final.status='fail'
+      final.note=a.finish==='loop_reasoning'?'추론 반복 감지 · 생성 중단':'답변 반복 감지 · 생성 중단'
+      final.note_en=a.finish==='loop_reasoning'?'Reasoning loop · generation stopped':'Answer loop · generation stopped'
+     }
+     else if(a.finish==='length'||a.finish==='max_tokens'){
       final.status='limit';final.note=t('생성 토큰 한도에 도달했습니다.','Generation reached the token limit.')
      }
      else if(!a.finish||!['eos','stop','done'].includes(a.finish)){throw Error('finish_reason: '+a.finish)}

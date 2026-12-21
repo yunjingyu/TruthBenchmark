@@ -720,6 +720,29 @@ struct Completion {
     done: bool,
 }
 
+// Compare exact byte periods within one channel. A reversed prefix table
+// finds repeating suffixes in bounded linear time even across SSE boundaries.
+fn looping(s: &str, added: usize) -> bool {
+    let n = s.len();
+    if n < 768 || n / 128 == (n - added) / 128 { return false; }
+    let b = s.as_bytes();
+    let mut prefix = [0u16; 16384];
+    let mut j = 0;
+    for i in 1..n.min(prefix.len()) {
+        while j > 0 && b[n-1-i] != b[n-1-j] { j = prefix[j-1] as usize; }
+        if b[n-1-i] == b[n-1-j] { j += 1; }
+        prefix[i] = j as u16;
+        let period = i+1-j;
+        if i+1 >= 768 && i+1 >= 6*period {
+            let unit = &b[n-period..];
+            if i+1 >= 4096 || (period >= 8 && unit.iter().any(|c| c.is_ascii_alphabetic() || *c >= 128)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 impl Completion {
     fn decode_rate(&self, m: &Metrics) -> (Option<f64>, &'static str) {
         if let Some(tps) = m.decode_tps {
@@ -809,6 +832,15 @@ impl Completion {
         self.pending.text.push_str(&text);
         self.reasoning.push_str(&reasoning);
         self.pending.reasoning.push_str(&reasoning);
+        if streaming && self.finish.is_empty() {
+            if looping(&self.reasoning, reasoning.len()) {
+                self.finish = "loop_reasoning".into();
+                self.done = true;
+            } else if looping(&self.text, text.len()) {
+                self.finish = "loop_answer".into();
+                self.done = true;
+            }
+        }
         Ok(())
     }
 
@@ -817,7 +849,7 @@ impl Completion {
             return Err(interrupted("생성 도중 스트림이 종료됐습니다. 미완료 응답은 채점하지 않습니다."));
         }
         split_reasoning(&mut self.text, &mut self.reasoning);
-        if self.text.trim().is_empty() && !matches!(self.finish.as_str(), "length" | "max_tokens") {
+        if self.text.trim().is_empty() && !matches!(self.finish.as_str(), "length" | "max_tokens" | "loop_reasoning" | "loop_answer") {
             return Err("서버 응답에서 답변을 찾지 못했습니다.".into());
         }
         self.metrics.finalize();
@@ -1046,6 +1078,25 @@ pub async fn generate(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn repeated_streams_are_separate_failures() {
+        for (field, reason) in [("reasoning_content","loop_reasoning"), ("content","loop_answer")] {
+            let mut out=super::Completion::default();
+            for i in 0..100 {
+                let event=serde_json::json!({"choices":[{"delta":{(field):"같은 단계로 돌아갑니다. "}}]});
+                out.event(&event,i as f64,true).unwrap();
+                if out.done {break}
+            }
+            assert!(out.done);
+            assert_eq!(out.output(120.).unwrap().finish,reason);
+        }
+        let unique=(0..300).map(|i|format!("value {i} ")).collect::<String>();
+        assert!(!super::looping(&unique,unique.len()));
+        assert!(!super::looping(&"-".repeat(1024),1024));
+        assert!(!super::looping(&"normal".repeat(5),30));
+        assert!(super::looping(&"a".repeat(4096),4096));
+    }
+
     use super::*;
 
     #[test]

@@ -238,3 +238,6 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .tbRanks .rkOrder{flex-wrap:wrap}
 .tbRanks .rkOrder button{min-width:8cqw;padding-inline:1.1cqw;font-size:clamp(12px,1.45cqw,22px)}
 .tbRanks .rkBasis{color:#b7eee4;font-size:clamp(12px,1.25cqw,18px);margin:.6em 1.4cqw 0}
+
+.tbRanks #rkGroup:not([hidden]){display:inline-flex;margin:.7em 0 0;padding:.35em .9em;font-weight:700;border:1px solid #63938d;border-radius:6px;background:#0b2425;color:#deefef}
+.tbRanks #rkGroup[aria-pressed=true]{color:#3de4c7;border-color:#0bbca0}

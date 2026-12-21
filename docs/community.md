@@ -35,3 +35,9 @@ Review the account, settings, metrics and recalculated score. **Publish only thi
 
 ## Throughput
 Total output and total input divide generated and processed prompt tokens respectively by elapsed benchmark seconds, including overlapping requests, waiting and grading. Processed prompt counts use server counts when available or input tokens less reported cache hits. Missing duration or incomplete token counts leave the corresponding rate unranked. Decode and prefill use accumulated request times. Prefill excludes cached requests. Rates are computed per run before taking the median.
+
+## Model accuracy
+At the model and family level the accuracy view averages registered Truth 200 scores for the highest known primary weight width of each base model. Equal-width formats and distinct BPW values share this average. Filters narrow those runs without promoting lower widths. Unidentified formats cannot displace a known width. Switch to By quantization or drill down to inspect individual packs. Speed and size retain their own configuration groups.
+
+## Repetition
+A stream stops on an exact repeating suffix within reasoning or answer text (at least six cycles and 768 UTF-8 bytes, 4096 bytes for short or nonverbal units). A repeat is a failed attempt, separate from length limits and user cancellation. Interrupted streams may lack token totals and are not extrapolated. Older scores are unchanged.

@@ -104,9 +104,27 @@ export function scheduleLabel(s,t){
  if(kind==='serial')return t('단일 요청','Single')
  return t('방식 미기록','Not recorded')
 }
-function summarize(rows,individual){
+// Width describes primary weights, never the file's effective bits per weight.
+export function primaryBits(p){
+ const q=modelParts(p).path
+ const f=formatName(p.quant||q.find(v=>formatSuffix.test(' '+v))||'')
+ const match=/^(?:(?:I|T)?Q([1-8])(?:_|$)|(?:BF|F|NVFP|MXFP|FP|INT|UINT|NF)(32|16|8|6|4|3|2)$|(?:GPTQ|AWQ)_(?:INT)?([248])(?:BIT)?$|([248])BIT$)/.exec(f)
+ return match?Number(match.slice(1).find(Boolean)):null
+}
+const baseId=p=>modelKey(modelParts(p).name)
+export function summarize(rows,individual,combine=false,registered=rows){
+ const maxBits=new Map()
+ if(combine){
+  for(const {header:{profile:p}} of registered){
+   const bits=primaryBits(p),id=baseId(p)
+   if(bits&&id!=='unnamed-model')maxBits.set(id,Math.max(bits,maxBits.get(id)||0))
+  }
+  rows=rows.filter(({header:{profile:p}})=>!maxBits.has(baseId(p))||primaryBits(p)===maxBits.get(baseId(p)))
+ }
+
  const key=r=>{
   const {profile:p,mode,legacy,app,grader}=r.header
+  if(combine&&maxBits.has(baseId(p)))return 'base:'+baseId(p)
   return individual||(!p.file&&norm(p.name)==='unnamed model')?r.issue:stable([modelParts(p).identity,p.block,mode,scheduleKey(r.header.settings),legacy?'legacy/'+app:grader])
  }
  return [...Map.groupBy(rows,key).values()].map(group=>{
@@ -118,6 +136,8 @@ function summarize(rows,individual){
    const vals=group.map(x=>k==='size'?size(x.header.profile):x[k])
    r[k]=vals.every(Number.isFinite)?(k==='tokens'?sum(k)/group.length:median(vals)):null
   }
+  r.topBits=combine?maxBits.get(baseId(r.header.profile)):null
+  r.loops=group.reduce((n,x)=>n+(x.loops||0),0)
   return r
  })
 }
@@ -167,7 +187,7 @@ export async function rankings(host,read,actions={}){
  <button id="watch" disabled></button></div>
  <div class="rkOrder">${tabs.map(k=>'<button data-sort="'+k+'">'+col[k]+'</button>').join('')}<button id="rkExtra" hidden></button></div>
  </div>
- <div class="rkBasis" hidden></div>
+ <button id="rkGroup" class="rkGroup" aria-pressed="true"></button>\n <div class="rkBasis" hidden></div>
  <nav id="rkTree" hidden aria-label="${pick}"></nav>
  <div id="rkFilters" hidden>
  <div class="rkTools">
@@ -241,6 +261,9 @@ export async function rankings(host,read,actions={}){
   const n=value(r,k)
   return Number.isFinite(n)?fmt(n,k==='size'?2:k==='tokens'?0:1)+' '+(k==='tokens'?t('토큰','tokens'):units[k]||''):''
  }
+ let combined=true
+ const groupToggle=el('#rkGroup')
+ groupToggle.onclick=()=>{combined=!combined;show()}
  const order=el('#sortBy'),min=el('#gbmin'),max=el('#gbmax')
  const choose=k=>{
   descending=k===order.value?!descending:['accuracy','outputRate','inputRate','decode','prefill'].includes(k)
@@ -273,9 +296,14 @@ export async function rankings(host,read,actions={}){
    const compact=searchKey(text)
    return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
   })
-  const individual=selected!==root&&!selected.children.size
+  const upper=selected===root||selected.rows.some(({header:{profile:p}})=>[modelParts(p).family,modelParts(p).name].some(s=>modelKey(s)===modelKey(selected.name)))
+  const individual=!upper&&!selected.children.size
+  groupToggle.hidden=k!=='accuracy'||!upper
+  groupToggle.setAttribute('aria-pressed',String(combined))
+  groupToggle.textContent=combined?t('모델 통합 · 최고 비트 평균','Models · highest-bit average'):t('양자화별 보기','By quantization')
+  const combine=combined&&upper&&k==='accuracy'
   const high=descending
-  current=summarize(rows,individual).sort((a,b)=>{
+  current=summarize(rows,individual,combine,selected.rows.filter(r=>level==='review'?r.flags.length:!r.flags.length)).sort((a,b)=>{
    const x=value(a,k),y=value(b,k)
    return !Number.isFinite(x)?Number.isFinite(y)?1:0:!Number.isFinite(y)?-1:high?y-x:x-y
   })
@@ -294,10 +322,14 @@ export async function rankings(host,read,actions={}){
    const users=[...new Set(r.group.map(x=>x.user))]
    const owner='@'+users[0]+(users.length>1?t(' 외 '+(users.length-1)+'명',' +'+(users.length-1)):'')
    const {name,tag,bitsLabel}=modelParts(p)
+   const merged=r.topBits&&r.group.length>1
+   const bitLabel=r.topBits?r.topBits+t('비트','-bit'):bitsLabel
+   const summary=[...new Set(r.group.map(x=>modelParts(x.header.profile).tag))].filter(Boolean).join(' / ')
+   const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
    const pair={inputRate:'prefill',outputRate:'decode',prefill:'inputRate',decode:'outputRate'}
    const other=pair[k]||(r.outputRate!=null?'outputRate':'decode')
    const rate=metric(r,other)
-   const info=[tag,k==='size'?null:metric(r,'size'),rate?col[other]+' '+rate:null,k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
+   const info=merged?[summary, t('벤치 평균','Run average'),loopLabel].filter(Boolean):[tag,loopLabel,k==='size'?null:metric(r,'size'),rate?col[other]+' '+rate:null,k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
    const caption=k==='accuracy'?counts(r):col[k]+' · '+t('정답률 ','Accuracy ')+pct(r.accuracy)
    const score=k==='accuracy'?pct(v):metric(r,k)||'—'
    const fraction=k==='accuracy'?v:peak?v/peak*100:0
@@ -306,8 +338,8 @@ export async function rankings(host,read,actions={}){
     <div class="rkRow">
     <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
     <div class="rkShield" aria-hidden="true">${emblem(p)}</div>
-    <div class="rkName"><div class="rkTitle"><strong title="${esc(model(p))}">${esc(name)}</strong>${!line&&bitsLabel?'<b>'+bitsLabel+'</b>':''}</div>
-    ${line?flatStats(p,r,k):`<div class="rkStats">${scheduleTag(r.header.settings)}${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
+    <div class="rkName"><div class="rkTitle"><strong title="${esc(merged?name:model(p))}">${esc(name)}</strong>${!line&&bitLabel?'<b>'+esc(merged?bitLabel:bitsLabel||bitLabel)+'</b>':''}</div>
+    ${line?(merged?'<div class="rkInline">'+esc(bitLabel+' · '+summary)+'</div>':flatStats(p,r,k)):`<div class="rkStats">${merged?'':scheduleTag(r.header.settings)}${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
     <div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
     <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line?'':'<span>'+esc(caption)+'</span>'}</div>
     <div class="rkGo">
@@ -441,7 +473,7 @@ export async function rankings(host,read,actions={}){
  el('#rkToggle').onclick=()=>{filters.hidden=!filters.hidden;el('#rkToggle').setAttribute('aria-expanded',String(!filters.hidden))}
  el('#reverse').onclick=()=>choose(order.value)
  el('#clearSize').onclick=()=>{min.value=max.value='';show()}
- el('#rkReset').onclick=()=>{filters.querySelectorAll('select:not(#sortBy)').forEach(s=>s.value='');query.value=min.value=max.value='';selected=root;tree();show()}
+ el('#rkReset').onclick=()=>{filters.querySelectorAll('select:not(#sortBy)').forEach(s=>s.value='');query.value=min.value=max.value='';combined=true;selected=root;tree();show()}
  for(const control of [query,min,max,...filters.querySelectorAll('select:not(#sortBy)')])control.oninput=show
  tree();show()
  }catch(e){host.textContent=t('랭킹을 불러오지 못했습니다.','Could not load rankings.')+' '+String(e)}

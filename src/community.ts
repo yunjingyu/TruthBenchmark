@@ -155,11 +155,12 @@ export type PublishedResult={
 export function publicAttempts({record,run}:PublishedResult):Attempt[]{
  return run.rows.map(({answer,points,...row})=>{
   const detail:Detail|null=answer===undefined?null:{text:answer,reasoning:'',points:points?.map(([at,n,len])=>[at,len,0,n])}
-  const regrade=answer&&row.status!=='limit'?async()=>{
+  const loop=row.finish==='loop_reasoning'?t('추론 반복 감지','Reasoning loop'):row.finish==='loop_answer'?t('답변 반복 감지','Answer loop'):''
+  const regrade=!loop&&answer&&row.status!=='limit'?async()=>{
    const v=await invoke<{correct:boolean,note:string}>('grade_answer',{idx:row.idx,answer,pack:PACK})
    return (v.correct?'✓ ':'✗ ')+v.note
   }:undefined
-  return {...row,note:'',more:row,published:{mode:record.header.mode,detail,regrade}}
+  return {...row,note:loop,more:row,published:{mode:record.header.mode,detail,regrade}}
  })
 }
 export function useRankingSettings(r:PublishedResult['record']){

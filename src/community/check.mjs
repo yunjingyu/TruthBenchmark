@@ -69,13 +69,15 @@ export async function validate(run){
  if(p.file&&p.params)assert(Math.abs(p.bpw-p.file.bytes*8/p.params)<.001)
  assert(Array.isArray(rows)&&rows.length===200*m.count,'Incomplete benchmark')
  const flags=new Set(),hist=[],answers=[]
- let tokens=0,measured=0,correct=0,limits=0,decode=0,dt=0,pre=0,pt=0,spent=0,passes=0
+ let loops=0,tokens=0,measured=0,correct=0,limits=0,decode=0,dt=0,pre=0,pt=0,spent=0,passes=0
  const times=[],ttft=[],areas=[0,0,0,0]
  for(let i=0;i<rows.length;i++){
   const r=rows[i]
   keys(r,['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens','answerHash','answer','points'])
   assert(r.idx===Math.floor(i/m.count)&&r.rep===i%m.count&&r.seed===((s.seed+r.idx+1000*r.rep)>>>0),'Missing, repeated or unexpected question / seed')
-  assert(['pass','fail','limit'].includes(r.status)&&(r.status==='limit'?['length','max_tokens']:['stop','eos','done']).includes(r.finish),'Inconsistent finish')
+  const loop=r.finish==='loop_reasoning'||r.finish==='loop_answer'
+  if(loop)loops++
+  assert(loop?r.status==='fail':['pass','fail','limit'].includes(r.status)&&(r.status==='limit'?['length','max_tokens']:['stop','eos','done']).includes(r.finish),'Inconsistent finish')
   for(const [k,v] of Object.entries(r))if(!['answer','answerHash','status','finish','source','points'].includes(k))assert(num(v))
   assert(['server','client','unavailable',undefined].includes(r.source)&&hex(r.answerHash))
   if(r.answer!==undefined){assert((h.answers||legacy&&attached.has(r))&&(r.idx<100||r.idx>=150)&&typeof r.answer==='string'&&await digest(r.answer)===r.answerHash,'Invalid answer')}
@@ -124,7 +126,7 @@ export async function validate(run){
  const outputRate=duration>0&&count!=null?count*1000/duration:null
  const inputRate=duration>0&&inputCount!=null?inputCount*1000/duration:null
  const key=await digest(stable([h.pack,legacy?'legacy/'+h.app:h.grader,m,s,p]))
- return {header:h,key,inputRate,outputRate,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
+ return {header:h,key,inputRate,outputRate,loops,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct/2,tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
 }
 export function median(a){
  const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length
