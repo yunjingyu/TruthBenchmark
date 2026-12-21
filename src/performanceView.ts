@@ -42,15 +42,21 @@ function acceptance(x?:Row){
  const a=m?.draft_accepted,n=m?.draft_proposed
  return !x?.done||x.error||a==null||!n||a<0||a>n?'—':num(100*a/n,2)+'%'
 }
+// Live estimates belong to the chart only. Keep saved throughput based on wall time.
+function chartRate(x?:Row){
+ if(!x||x.done||!/^c\d+$/.test(x.key))return rate(x)
+ if(x.answers.length!==Number(x.key.slice(1))||x.answers.some(a=>a.decode_tps==null))return
+ return x.answers.reduce((sum,a)=>sum+a.decode_tps!,0)
+}
 function charts(r:Result){
  const display=groups(r).map((ks,i)=>i===0?ks:Array.from(new Set([...ks,...(i===1?['p16','p32','p64','p128']:['c1','c2','c4','c8'])])).sort((a,b)=>+a.slice(1)-+b.slice(1)))
  return '<div class="pfcharts">'+display.map((keys,i)=>{
   if(!keys.length)return ''
-  const max=Math.max(1,...keys.map(k=>rate(row(r,k))||0))
+  const max=Math.max(1,...keys.map(k=>chartRate(row(r,k))||0))
   return '<section style="--tone:'+palette[i]+'"><div class="pftitle">'+titles()[i]+'<span></span><small>tok/s</small></div><div class="pfrows">'+
   (i===2?'<div class="pflegend">'+t('동시','N')+'<span></span>'+t('합산','Total')+'　'+t('요청당','Each')+'</div>':'')+
   keys.map(k=>{
-   const x=row(r,k),v=rate(x)
+   const x=row(r,k),v=chartRate(x)
    const per=v!=null?v/Number(k.slice(1)):undefined
 
    return '<div class="pfmetric'+(!r.plan.keys.includes(k)?' inactive':'')+'">'+title(k)+bar((v||0)/max)+'<strong>'+(x?.error?'⚠':x&&!x.done&&v==null?'…':num(v))+'</strong>'+(i===2?'<strong>'+num(per)+'</strong>':'')+'</div>'
@@ -64,8 +70,7 @@ export function single(r:Result){
  const hi=Math.max(1,s.peak||0,...r.rows.filter(y=>y.key in tasks).map(y=>rate(y)||0),v||0)
  const cfg=row(r,'chat')?.config||x?.config||r.rows[0]?.config||settings('conv',r.plan),z=cfg.extra||{}
  const keys=r.plan.keys
- const slot=x&&(/^c\d/.test(x.key)||x.key==='sustain')
- const panel=slot?'<section class="pfslots"><div class="pftitle">'+title(x.key)+' · '+t('요청별 디코드','Per request')+'<span></span><button data-answer="'+x.key+'">'+t('답변 보기','Answers')+'</button></div><div>'+x.answers.slice(-16).map((a,j)=>'<button data-answer="'+x.key+'" data-index="'+(j+Math.max(0,x.answers.length-16))+'">#'+(j+1)+'　'+num(a.decode_tps)+' tok/s</button>').join('')+'</div></section>':keys.includes('chat')?chat(r):''
+ const panel=keys.includes('chat')?chat(r):''
  return head(r)+'<section class="pfhero"><div><b>'+(x&&x.key in tasks?t('실시간 디코드','Live decode'):t('평균 디코드','Mean decode'))+'</b><strong>'+num(v)+' <small>tok/s</small></strong>'+bar((v||0)/hi)+'</div>'+
  [[t('최고 3초','Peak 3s'),num(s.peak),'tok/s'],[t('첫 토큰','TTFT'),num(s.first,0),'ms'],[t('생성 토큰','Tokens'),num(s.total,0),'']].map(([l,n,u])=>'<div><b>'+l+'</b><strong>'+n+'</strong><small>'+u+'</small></div>').join('')+'</section>'+
  panel+charts(r)+'<section class="pffoot">'+h(r.profile.draft||'')+' '+t('초안 수락률','Draft acceptance')+'' +keys.filter(k=>k in tasks).map(k=>'<small>'+title(k)+' <b>'+acceptance(row(r,k))+'</b></small>').join('')+'<span></span><small>'+join([keys.includes('chat')?'Real Chat':null,'T '+cfg.temperature,'Top-P '+cfg.top_p,z.top_k!=null?'Top-K '+z.top_k:null,z.min_p!=null?'Min-P '+z.min_p:null,'Seed '+cfg.seed,r.plan.custom?t('사용자 설정','Custom'):null])+'</small></section>'

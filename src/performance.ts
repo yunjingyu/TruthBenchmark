@@ -13,6 +13,7 @@ const recentEndpoints=new Map<string,string>()
 let hubMode=false
 let busy=false
 export const perfBusy=()=>busy
+import {tokenShortcuts} from './tokenLimit'
 const field=(sel:string)=>modal().querySelector<HTMLInputElement>(sel)!
 function ask():Promise<string>{
  const auto=localStorage.getItem(choice)
@@ -48,8 +49,11 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
  '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'</legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
  '<div class="row">'+check('sustain')+'<input type="number" min="1" required class="smallnum" value="'+p.minutes+'" id="pfmin">'+t('분','min')+'<span class="gap"></span>Seed <input id="pfseed" type="number" min="0" max="4294967295" required value="'+p.seed+'" style="width:118px"></div>'+
- '<details '+(p.custom?'open':'')+'><summary>'+t('샘플링 · 실행 설정','Sampling options')+'</summary><label class="check"><input type="checkbox" id="pfcustom" '+(p.custom?'checked':'')+'>'+t('사용자 설정 적용','Use custom sampling')+'</label><div class="row">T<input class="smallnum" type="number" min="0" step="any" id="pft" value="'+option.temperature+'">Top-P<input class="smallnum" type="number" min="0" max="1" step="any" id="pfp" value="'+option.top_p+'">Max Tokens<input class="smallnum" type="number" min="1" id="pfmax" value="'+option.max_tokens+'"></div><div class="pair" style="flex-wrap:wrap">'+controls+'<label>'+t('추론','Thinking')+'<select id="pfthinking">'+opt('',t('기본','Default'),thinking==null)+opt('true',t('켜기','On'),thinking===true)+opt('false',t('끄기','Off'),thinking===false)+'</select></label><label>Reasoning effort<input id="pfeffort" value="'+h(typeof values.reasoning_effort==='string'?values.reasoning_effort:'')+'"></label></div></details>'+
+ '<details '+(p.custom?'open':'')+'><summary>'+t('샘플링 · 실행 설정','Sampling options')+'</summary><label class="check"><input type="checkbox" id="pfcustom" '+(p.custom?'checked':'')+'>'+t('사용자 설정 적용','Use custom sampling')+'</label><div class="row">T<input class="smallnum" type="number" min="0" step="any" id="pft" value="'+option.temperature+'">Top-P<input class="smallnum" type="number" min="0" max="1" step="any" id="pfp" value="'+option.top_p+'">Max Tokens<input class="smallnum" type="number" min="1" max="4294967295" required id="pfmax" value="'+option.max_tokens+'"></div><div class="pair" style="flex-wrap:wrap">'+controls+'<label>'+t('추론','Thinking')+'<select id="pfthinking">'+opt('',t('기본','Default'),thinking==null)+opt('true',t('켜기','On'),thinking===true)+opt('false',t('끄기','Off'),thinking===false)+'</select></label><label>Reasoning effort<input id="pfeffort" value="'+h(typeof values.reasoning_effort==='string'?values.reasoning_effort:'')+'"></label></div></details>'+
  '<div class="row"><small>Truth Benchmark</small><select id="pfauto">'+opt('',t('항상 묻기','Ask'),!first)+opt('run',t('성능 먼저','Measure first'),first==='run')+opt('skip',t('바로 시작','Skip'),first==='skip')+'</select><span class="gap"></span><button type="submit" class="primary">'+t('측정 시작','Start')+'</button></div><div class="errorMsg" id="pferr"></div></form>')
+  const maximum=field('#pfmax')
+  maximum.parentElement!.after(tokenShortcuts(maximum))
+  maximum.oninput=()=>{field('#pfcustom').checked=true}
  if(!locked){
   const fill=()=>{const v=ps.find(x=>x.id===field('#pfprofile').value)
    field('#pfurl').value=v?.url||'';field('#pfmodel').value=v?.model||'';field('#pflabel').value=v?.label||'';field('#pfkey').value=''}
@@ -80,6 +84,7 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
     const plan:Plan={keys:order.filter(k=>keys.includes(k)),seed:field('#pfseed').valueAsNumber,minutes:field('#pfmin').valueAsNumber}
     if(field('#pfcustom').checked){
      const extra:Record<string,any>={...values}
+     delete extra.max_completion_tokens
      for(const k of extraFields){
       const v=field('#pfx_'+k).value
       if(v==='')delete extra[k];else extra[k]=Number(v)
@@ -93,6 +98,7 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
      const allowed=['top_k','min_p','repeat_penalty','repetition_penalty','frequency_penalty','presence_penalty','reasoning_effort','reasoning_budget','chat_template_kwargs','stream','stream_options','timeout_sec','max_completion_tokens','seed']
      if(!extra||Array.isArray(extra)||typeof extra!=='object'||Object.keys(extra).some(k=>!allowed.includes(k))||/password|secret|authorization|api.?key|access.?token/i.test(JSON.stringify(extra)))throw Error(t('샘플링 설정만 입력하세요.','Sampling options only'))
      if(['#pft','#pfp','#pfmax'].some(k=>!field(k).value))throw Error('T / Top-P / Max Tokens')
+     if(!maximum.checkValidity())throw Error(t('최대 출력 토큰은 양의 정수로 입력하세요.','Enter a positive integer for max tokens.'))
      plan.custom={temperature:+field('#pft').value,top_p:+field('#pfp').value,max_tokens:+field('#pfmax').value,seed:plan.seed,extra}
     }
     const endpoints=locked||[{url:baseURL(field('#pfurl').value),key:field('#pfkey').value.trim(),label:field('#pflabel').value.trim(),model:field('#pfmodel').value.trim()}]

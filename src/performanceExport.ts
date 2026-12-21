@@ -63,6 +63,7 @@ export async function ensurePerformanceEncoder():Promise<boolean>{
  })
 }
 
+import {videoStatus} from './videoStatus'
 export async function exportPerf(root:HTMLElement,records:Result[],movie:boolean,tab:number){
  if(!movie){
   const png=await encode(await frame(records,tab),'image/png')
@@ -72,15 +73,26 @@ export async function exportPerf(root:HTMLElement,records:Result[],movie:boolean
  if(!await ensurePerformanceEncoder())return
  const path=await invoke<string|null>('save_video',{name:'Truth-Performance.mp4',automatic:false})
  if(!path)return
- const count=360,id=await invoke<string>('video_start',{path,frameCount:count})
+ const count=360,controller=new AbortController(),status=videoStatus(controller)
+ let id=''
+ status.update(0,'Truth Performance')
  try{
+  id=await invoke<string>('video_start',{path,frameCount:count})
   for(let i=0;i<count;i+=3){
+   controller.signal.throwIfAborted()
    const canvas=await frame(records.map(r=>replay(r,Math.min(1,i/300))),tab)
    const bytes=await (await encode(canvas,'image/jpeg')).arrayBuffer()
    for(let n=i;n<i+3;n++)await invoke('video_frame',bytes,{headers:{'x-export':id,'x-frame':String(n)}})
+   status.update((i+3)/count,"Truth Performance")
    const b=root.querySelector('button[data-pf="mp4"]')
    if(b)b.textContent=Math.round(i/count*100)+'%'
   }
-  await invoke('video_finish',{id});toast(path)
- }catch(e){await invoke('video_cancel',{id}).catch(console.error);throw e}
+  controller.signal.throwIfAborted()
+  status.saved(path,await invoke<number>('video_finish',{id}))
+  status.finish()
+ }catch(e){
+  if(id)await invoke('video_cancel',{id}).catch(console.error)
+  status.finish(controller.signal.aborted?t('저장 취소','Export cancelled'):t('저장 실패','Export failed'))
+  if(!controller.signal.aborted)throw e
+ }
 }

@@ -277,6 +277,7 @@ const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArra
 
 // One server owns its sampling and reasoning settings. Extra JSON and the
 // dedicated controls edit the same wire fields, never two competing overlays.
+import {tokenShortcuts} from './tokenLimit'
 function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync:()=>void,preset?:Settings){
  const server=t('서버 기본','Server default')
  const numberField=(key:string,label:string,attrs:string)=>`<label>${label}<input class="${key}" type="number" ${attrs}></label>`
@@ -314,12 +315,15 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
   if(!isObject(x))throw Error(t('추가 옵션에는 JSON 객체를 입력하세요.','Request fields must be a JSON object.'))
   return x
  }
+ const presets=tokenShortcuts(input('maxTokens'))
+ if(!original)raw.parentElement!.before(presets)
  const show=(x:Options)=>{
   const limit=input('maxTokens'),baseSeed=input('sampleSeed')
   if(!limit.readOnly)limit.dataset.base=limit.value
   if(typeof x.max_completion_tokens==='number')limit.value=String(x.max_completion_tokens)
   else if(limit.readOnly)limit.value=limit.dataset.base!
   limit.readOnly='max_completion_tokens' in x
+  presets.style.display=limit.readOnly?'none':'flex'
   limit.parentElement!.firstChild!.textContent=limit.readOnly?'Max tokens · JSON':'Max tokens'
   baseSeed.readOnly=x.seed===null||x.seed===false
   const seed=baseSeed.readOnly?t('시드 생략','No seed'):'Seed '+baseSeed.value
@@ -401,6 +405,7 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
   try{
    const extra=read();validate(extra)
    if(!error.hidden)throw error.textContent
+   if(!input('maxTokens').checkValidity())throw Error(t('최대 출력 토큰은 양의 정수로 입력하세요.','Enter a positive integer for max tokens.'))
    return {max_tokens:Number(input('maxTokens').dataset.base),seed:input('sampleSeed').valueAsNumber,
     top_p:input('topP').valueAsNumber,temperature:input('temp').valueAsNumber,extra}
   }catch(e){report(e);panel.open=true;host.scrollIntoView({block:'center'});throw e}

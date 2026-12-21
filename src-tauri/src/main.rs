@@ -28,7 +28,7 @@ fn startup_options()->Vec<String>{
  if matches!(args.first().map(String::as_str), Some("--view"|"--video")){args}else{vec![]}
 }
 #[tauri::command]
-async fn save_video(app:tauri::AppHandle,name:String,automatic:bool)->Result<Option<String>,String>{
+async fn save_video(app:tauri::AppHandle,name:String,automatic:bool,selected:Option<bool>)->Result<Option<String>,String>{
  if automatic {
    let stem = name.strip_suffix(".mp4").ok_or("Unsupported filename")?;
    let bits: Vec<_> = stem.split('-').collect();
@@ -36,7 +36,9 @@ async fn save_video(app:tauri::AppHandle,name:String,automatic:bool)->Result<Opt
       bits[1..bits.len()-1].iter().any(|s|s.is_empty()||s.len()>10||!s.bytes().all(|c|c.is_ascii_digit())) {
      return Err("Unsupported filename".into())
    }
-   let folder=app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("Exports");
+   let folder=if selected.unwrap_or(false) {
+     app.state::<video::VideoState>().folder.lock().map_err(|_|"Folder unavailable")?.clone().ok_or("Choose a folder")?
+   } else { app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("Exports") };
    std::fs::create_dir_all(&folder).map_err(|e|format!("{} {e}",folder.display()))?;
    let path=folder.join(format!("{stem}-{}.mp4",uuid::Uuid::new_v4().simple()));
    video::approve_path(&app,path.clone())?;
@@ -63,7 +65,7 @@ fn main(){
     performance_image,runner::performance_tokens,discovery::performance_discover,discovery::community_discover,github_login::community_login,community::community_enabled,community::community_github,community::community_read,community::community_file,community::community_unchanged,community::community_hardware,bootstrap::public_setup,bootstrap::public_build,bootstrap::prepare_truth,pack::list_packs,pack::import_pack,pack::select_pack,grade::get_pack,grade::grade_answer,runner::models,runner::generate,runner::cancel_request,
     store::list_projects,store::delete_project,store::save_project,store::project_counts,store::list_runs,store::load_attempts,store::load_detail,store::save_run,store::save_attempt,store::export_record,store::import_record,
     updates::check_update,updates::download_update,updates::install_update,updates::staged_update,updates::update_result,
-    component_notices,startup_options,save_video,video::encoder_status,video::prepare_encoder,video::video_start,video::video_frame,video::video_finish,video::video_cancel])
+    component_notices,startup_options,save_video,video::choose_video_folder,video::open_video_folder,video::encoder_status,video::prepare_encoder,video::video_start,video::video_frame,video::video_finish,video::video_cancel])
  .run(context).expect("Truth Benchmark failed to start");
 }
 

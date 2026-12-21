@@ -1,3 +1,4 @@
+import {videoStatus} from './videoStatus'
 import {invoke} from '@tauri-apps/api/core'
 import type {Board} from './board'
 import {drawRace, makeTimeline, minSeconds, VIDEO_FPS, VIDEO_FRAMES, type RaceData} from './race'
@@ -22,11 +23,11 @@ function encoderMessage(error: unknown) {
     'FFmpeg was not found. Install FFmpeg with libx264, add the folder containing ffmpeg.exe to PATH and restart the app.')
 }
 
-async function exportClips(board: Board, clips: RaceData[], frames: number, automatic: boolean) {
+async function exportClips(board: Board, clips: RaceData[], frames: number, destination: string) {
   const controller = new AbortController()
   exportJob = controller
   const written: string[] = []
-  const sizes:string[]=[]
+  const status=videoStatus(controller)
   const paths = () => written.length ? ' · ' + written.join(' / ') : ''
   function update(value: string) {
     progress = value
@@ -38,6 +39,7 @@ async function exportClips(board: Board, clips: RaceData[], frames: number, auto
     }
   }
   try {
+    if(destination==='folder' && !await invoke<string|null>('choose_video_folder'))return
     const home = $<HTMLButtonElement>('#home')
     if (home) home.disabled = true
     for (const clip of clips) {
@@ -47,23 +49,26 @@ async function exportClips(board: Board, clips: RaceData[], frames: number, auto
       const tag = range ? [range.total, range.start + 1, range.start + n].join('-') : String(n)
       const name = 'Truth-' + tag + '-' + language + '.mp4'
       update(language + ' 0%')
-      const path = await invoke<string | null>('save_video', { name, automatic })
+      const path = await invoke<string | null>('save_video', { name, automatic:destination!=='saveAs', selected:destination==='folder' })
       if (!path) {
-        toast(t('저장을 취소했습니다.', 'Save cancelled.') + paths())
+        status.finish(t('저장을 취소했습니다.', 'Save cancelled.'))
         return
       }
       if (written.some(other => other.toLowerCase() === path.toLowerCase()))
         throw Error(t('언어별 파일 이름을 다르게 지정하세요.', 'Choose a different file name for each language.'))
       // Native authorization is for a single path. Finish this file before requesting the next.
+      const report=(f:number)=>status.update((written.length+f)/clips.length,language+' '+(written.length+1)+' / '+clips.length)
+      report(0)
       const bytes=await renderVideo(clip, path, f => {
         const value = language + ' ' + Math.floor(f * 100) + '%'
-        if (value !== progress) update(value)
+        if (value !== progress) {update(value);report(f)}
       }, controller.signal, frames)
       written.push(path)
-      sizes.push(language+' '+(bytes/1_000_000).toFixed(2)+' MB')
+      status.saved(path,bytes)
     }
-    toast(t('영상 저장 완료', 'Exported') + ' · ' + sizes.join(' / ') + paths())
+    status.finish()
   } catch (error) {
+    status.finish(controller.signal.aborted?t('저장 취소','Export cancelled'):t('저장 실패','Export failed'))
     toast((controller.signal.aborted ? t('내보내기 취소', 'Export cancelled') : encoderMessage(error)) + paths())
   } finally {
     exportJob = undefined
@@ -125,7 +130,10 @@ export function saveVideo(board: Board) {
           </select></label>
           <label>${t('길이(초)','Seconds')}<input type="number" id="videoSeconds" step="1" value="${VIDEO_FRAMES / VIDEO_FPS}" required></label>
         </div>
-        <label class="check"><input type="checkbox" id="autoSave" checked>${t('앱 데이터 폴더에 자동 저장', 'Save in app data')} / Exports</label>
+        <label>${t('저장 위치','Destination')}<select id="videoDestination">
+        <option value="folder">${t('폴더 선택 · 파일명 자동 지정','Choose folder · automatic names')}</option>
+        <option value="saveAs">${t('폴더와 파일명 직접 지정','Save as…')}</option>
+        <option value="auto">${t('앱 데이터 폴더에 자동 저장', 'Save in app data')} / Exports</option></select></label>
         <p class="hint" id="exportNote">${t('GPQA는 문항 번호와 분야만 표시합니다. 저장 전 모델 이름과 제목을 확인하세요.',
           'GPQA shows only question numbers and fields. Check model labels and titles before sharing.')}</p>
         <button type="button" id="save" class="primary">${icon('Download')}${t('영상 저장','Export video')}</button>
@@ -285,9 +293,9 @@ export function saveVideo(board: Board) {
     if(needsEncoder){download.focus();return}
     const languages: Language[] = lang.value === 'both' ? ['ko', 'en'] : [previewLang]
     const clips = languages.map(language => videoRange(snapshot[language], first.valueAsNumber, last.valueAsNumber))
-    const automatic = $<HTMLInputElement>('#autoSave').checked
+    const destination = $<HTMLSelectElement>('#videoDestination').value
     d.close()
-    void exportClips(board, clips, clip.frames, automatic)
+    void exportClips(board, clips, clip.frames, destination)
   }
   listRanges(true)
   void document.fonts.ready.then(() => {

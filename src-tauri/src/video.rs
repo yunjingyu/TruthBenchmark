@@ -20,6 +20,8 @@ const DEFAULT_FRAMES: usize = 1200;
 
 #[derive(Default)]
 pub struct VideoState {
+    pub(crate) folder: Mutex<Option<PathBuf>>,
+    completed: Mutex<Vec<PathBuf>>,
     approved: Mutex<Option<PathBuf>>,
     job: AsyncMutex<Option<Export>>,
 }
@@ -231,6 +233,9 @@ pub async fn video_finish(state: State<'_, VideoState>, id: String) -> Result<u6
     let bytes = std::fs::metadata(&job.staging).map_err(|e| e.to_string())?.len();
     if bytes == 0 { return Err("FFmpeg produced an empty file".into()); }
     std::fs::rename(&job.staging, &job.output).map_err(|e| format!("Cannot save video: {e}"))?;
+    let mut completed = state.completed.lock().unwrap_or_else(|e|e.into_inner());
+    completed.insert(0, job.output.clone());
+    completed.truncate(2);
     *slot = None;
     Ok(bytes)
 }
@@ -246,5 +251,22 @@ pub async fn video_cancel(state: State<'_, VideoState>, id: String) -> Result<()
             }
         }
     }
+    Ok(())
+}
+#[tauri::command]
+pub async fn choose_video_folder(state: State<'_, VideoState>) -> Result<Option<String>, String> {
+    let Some(file) = rfd::AsyncFileDialog::new().pick_folder().await else { return Ok(None) };
+    let folder = file.path().to_path_buf();
+    *state.folder.lock().map_err(|_| "Folder unavailable")? = Some(folder.clone());
+    Ok(Some(folder.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub fn open_video_folder(state: State<'_, VideoState>, path: String) -> Result<(), String> {
+    let completed = state.completed.lock().map_err(|_| "Export unavailable")?;
+    let folder = completed.iter().find(|p| p.to_string_lossy() == path)
+        .and_then(|p| p.parent()).filter(|p| p.is_dir()).ok_or("Export folder unavailable")?;
+    let explorer = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows unavailable")?).join("explorer.exe");
+    std::process::Command::new(explorer).arg(folder).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
