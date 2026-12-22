@@ -352,7 +352,7 @@ export async function rankings(host,read,actions={}){
    const users=[...new Set(r.group.map(x=>x.user))]
    const owner='@'+users[0]+(users.length>1?t(' 외 '+(users.length-1)+'명',' +'+(users.length-1)):'')
    const {name,tag,bitsLabel}=modelParts(p)
-   const expandable=r.children.length>1
+   const expandable=r.children.length>1||!!speed&&combined&&upper
    const merged=r.topBits&&expandable
    const branch=t('하위 기록','Runs')+' ('+r.children.length+')'
    const bitLabel=r.topBits?r.topBits+t('비트','-bit'):bitsLabel
@@ -468,7 +468,7 @@ export async function rankings(host,read,actions={}){
   if(close)return
   if(button.matches('.rkVariants')){
    box.innerHTML='<div class="rkDetailHead"><strong>'+esc(modelParts(group[0].header.profile).name)+'</strong><button class="rkDismiss" aria-label="'+t('닫기','Close')+'">×</button></div>'+
-    [...Map.groupBy(group,r=>[modelParts(r.header.profile).tag,speed?r.gpu:'',speed?r.engine:''].filter(Boolean).join(' · '))].map(([tag,items])=>'<div class="rkLeaf"><strong>'+esc(tag||t('기타','Other'))+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>').join('')
+    [...Map.groupBy(group,r=>[modelParts(r.header.profile).tag,speed?r.gpu:'',speed?r.engine:'',speed?r.draft:''].filter(Boolean).join(' · '))].map(([tag,items])=>'<div class="rkLeaf"><strong>'+esc(tag||t('기타','Other'))+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>').join('')
    return
   }
   const users=Map.groupBy(group,r=>r.uid??norm(r.user))
