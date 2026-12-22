@@ -125,7 +125,7 @@ async function transmit(id:string){
  if(await gh('account')!==j.user)throw Error('GitHub account changed')
  if(stamp!==epoch||!prefs().enabled||!read(job+id))return
  const issue=await gh('finish',{gist:j.gist,data:encoded,sha})
- localStorage.setItem(receipt+id,JSON.stringify({issue,size,name:j.header.profile.name}))
+ localStorage.setItem(receipt+id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user}))
  localStorage.removeItem(job+id)
  toast(t('월드 랭킹 등록 접수 #','World ranking submission #')+issue)
  }catch(e){status(id,String(e));toast(t('월드 랭킹 등록 대기 · ','Submission pending · ')+String(e))}finally{active.delete(id)}
@@ -326,9 +326,12 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
    const attachment=include?await legacyAnswers(report.rows,texts,r.pack):null
    if(ticket!==seq||!box.isConnected)return
    const h=report.header
+   const profile:Record<string,any>=h.profile
    out.textContent='@'+user+' · Legacy · v'+h.app+' · '+stats.correct+'/'+packLength(r.pack)+' · '+(stats.tokens??'—')+' tokens\n'+
     (attachment?t('공개할 최종 답변 ','Final answers to publish ')+attachment.count:t('답변 비공개','No answers'))+'\n'+
-    JSON.stringify({profile:h.profile,mode:h.mode,settings:h.settings,flags:stats.flags},null,2)
+    [profile.name,profile.quant,profile.bpw&&profile.bpw+' bpw',profile.engine,profile.hardware?.gpu,profile.block,profile.sizeBytes||profile.file?.bytes,profile.file?.sha].filter(Boolean).join(' · ')+'\n'+
+    [h.mode.kind+' '+h.mode.need+'/'+h.mode.count,h.settings.execution,'×'+h.settings.concurrency,'T '+h.settings.temperature,'Top-P '+h.settings.top_p,'Seed '+h.settings.seed,'Max '+(h.pack===PACK?h.settings.max_tokens:t('문항별 권장량 × 4','4× recommended'))].join(' · ')+'\n'+
+    Object.entries(h.settings.extra||{}).map(([k,v])=>k+' '+(v&&typeof v==='object'?Object.entries(v).map(([key,b])=>key+' '+b).join(' '):String(v))).join(' · ')+'\n'+stats.flags.join(' · ')
    if(attachment){
     const detail=document.createElement('details'),summary=document.createElement('summary')
     summary.textContent=t('공개할 답변 확인','Review answer text')
@@ -352,7 +355,7 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
    if(j.prior){
     const {issue,gist,sha,rev}=j.prior
     await gh('append_answers',{issue,gist,sha,rev,extra:j.extra})
-    localStorage.setItem(receipt+j.id,JSON.stringify({...read(receipt+j.id),issue,name:j.header.profile.name,answers:j.count}))
+    localStorage.setItem(receipt+j.id,JSON.stringify({...read(receipt+j.id),issue,name:j.header.profile.name,answers:j.count,gist,sha,login:j.user}))
     reset();out.textContent='GitHub · TruthBenchmark-Results #'+issue;return
    }
    if(!j.gist){
@@ -363,7 +366,7 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
    }
    const {data,sha,size}=j.encoded
    const issue=await gh('finish',{gist:j.gist,data,sha,extra:j.extra})
-   localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name}))
+   localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user}))
    reset();out.textContent=t('월드 랭킹 등록 접수 #','World ranking submission #')+issue
    if(selected&&box.isConnected){
     const link=$<HTMLInputElement>('#worldAuto')
@@ -483,7 +486,7 @@ function offer(runs:Run[],next?:()=>void){
  }
  runs.forEach(r=>shown.add(r.id))
 }
-function joinWorld(run?:Run,next?:()=>void){
+export function joinWorld(run?:Run,next?:()=>void){
  dialog(t('월드 랭킹 등록','World rankings'),`<section class="padded stack worldJoin cm">
  <div class="worldBanner">${icon('Globe2',25)} TRUTH <b>WORLD RANKINGS</b></div>
  <button id="worldAuth" class="primary">${t('GitHub 연동하기','Connect GitHub')}</button>
@@ -620,4 +623,45 @@ export function communitySettings(records:Run[]){
  }catch(e){msg(e)}
  }
  input('retry').onclick=async()=>{await retry();communitySettings(records)}
+}
+
+// Reconcile missing pre-1.5.2 receipts locally. Never match on a model label.
+export type RankingRef={issue:number,gist:string,rev:string,sha:string,closed:boolean,canRestore:boolean,login:string}
+export const submitted=(id:string)=>read(receipt+id)
+export const submitting=(id:string)=>!!read(job+id)||active.has(id)
+export function projectLookup(login:string){
+ let index:Promise<any[]>|undefined
+ return async(r:Run):Promise<RankingRef|null>=>{
+  if(!packLength(r.pack)||r.archive||r.imported||submitting(r.id))return null
+  const prior=submitted(r.id)
+  if(prior?.login&&prior.login!==login)throw Error(t('등록한 GitHub 계정으로 연결하세요.','Connect the original GitHub account.'))
+  let candidate=prior
+  if(!prior?.gist||!prior.sha){
+   index??=invoke<{records:any[]}>('community_read',{resource:'rankings'}).then(x=>x.records)
+   const possible=(await index).filter(x=>x.user===login&&x.header.pack===r.pack&&(!prior||prior.issue===x.issue))
+   const mismatch=t('등록 계정이나 공개 목록을 확인하세요.','Verify the submission account and public listing.')
+   if(!possible.length){if(prior)throw Error(mismatch);return null}
+   const attempts=await invoke<Attempt[]>('load_attempts',{id:r.id})
+   const history=[]
+   for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
+    const detail=await invoke<Detail>('load_detail',{id:r.id,idx:a.idx,rep:a.rep})
+    const x=await sample(a,detail,false,r.pack) as Record<string,unknown>
+    history.push([x.idx,x.rep,x.status,x.tokens,x.elapsed_ms,x.answerHash])
+   }
+   const fingerprint=await digest(stable(history))
+   const matched=possible.filter(x=>x.fingerprint===fingerprint)
+   if(matched.length!==1){if(prior||matched.length)throw Error(mismatch);return null}
+   candidate=matched[0]
+  }
+  const {issue,gist,sha}=candidate
+  const ref=await gh('run_status',{login,issue,gist,sha})
+  return {...ref,login}
+ }
+}
+export async function changeVisibility(r:Run,ref:RankingRef,restore=false){
+ const prior=submitted(r.id)
+ if(submitting(r.id)||prior&&prior.issue!==ref.issue)throw Error(t('등록 상태가 변경됐습니다.','Submission changed.'))
+ const result=await gh(restore?'restore_run':'withdraw_run',ref)
+ localStorage.setItem(receipt+r.id,JSON.stringify({...prior,...result,login:ref.login}))
+ return {...result,login:ref.login} as RankingRef
 }

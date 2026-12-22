@@ -9,6 +9,7 @@ import {communitySettings} from './community'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {footer,aboutApp,platformName,linuxHost} from './about'
 import {refreshUpdates} from './updates'
+import {projectMenu,projectVisibility} from './projectVisibility'
 import './hub.css'
 
 export type Project={id:string;name:string;created:number;updated:number;pack:string;ids:string[];mode:Mode}
@@ -121,45 +122,20 @@ export class Hub {
    await this.open(p.ids,p.mode)
   }catch(e){this.current=undefined;this.show();toast(e)}
  }
- remove(p:Project){
-  if(this.deleting||this.current||this.busy()||!$('#rows'))return
-  const id=p.id,updated=p.updated
-  dialog(t('프로젝트 삭제','Delete project'),`<section class="padded stack removeProject">
-   <strong>${esc(p.name)}</strong>
-   <p>${t('프로젝트를 삭제할까요? 공유 서버는 유지됩니다.','Delete this project? Shared servers will remain.')}</p>
-   <p class="note">${t('실행 기록과 답변은 그대로 남습니다. 다른 프로젝트에도 영향을 주지 않습니다.','Saved runs, answers, and other projects will be kept.')}</p>
-   <div role="alert" class="errorMsg" id="deleteError" hidden></div>
-   <div class="row end">
-    <button type="button" id="keepProject">${t('취소','Cancel')}</button>
-    <button type="button" class="danger" id="confirmDeleteProject">${icon('Trash2',15)}${t('프로젝트 삭제','Delete project')}</button>
-   </div></section>`,'small')
-  const d=modal(),keep=$<HTMLButtonElement>('#keepProject'),remove=$<HTMLButtonElement>('#confirmDeleteProject')
-  const close=$<HTMLButtonElement>('#closeModal'),error=$('#deleteError')
-  keep.onclick=()=>d.close();keep.focus()
-  d.oncancel=e=>{if(this.deleting)e.preventDefault()}
-  remove.onclick=async()=>{
-   if(this.deleting)return
-   this.deleting=true
-   keep.disabled=close.disabled=remove.disabled=true
-   error.hidden=true
-   try{
-    await this.write
-    if(this.current||this.busy()||!$('#rows')||p.updated!==updated)throw Error(t('실행 중이거나 프로젝트가 변경되었습니다.','A run is active or the project changed.'))
+ updateIdleFor(p:Project,updated:number){
+  return !this.busy()&&!!$('#rows')&&this.projects.includes(p)&&p.updated===updated
+ }
+ async deleteLocal(p:Project,updated:number){
+    if(!this.updateIdleFor(p,updated))throw Error(t('프로젝트가 변경됐습니다.','Project changed.'))
+    const id=p.id
     await invoke('delete_project',{id,updated})
     this.failedWrites.delete(id)
     this.projects=this.projects.filter(x=>x.id!==id)
-    for(const run of p.ids)if(this.counts[run])this.counts[run].detached=true
-    d.close()
+    for(const run of p.ids)if(this.counts[run])this.counts[run].detached=!this.projects.some(other=>other.ids.includes(run))
+    modal().close()
     this.render()
     try{removeProjectProfiles(id)}catch{toast(t('프로젝트는 삭제됐지만 로컬 연결 정보를 지우지 못했습니다.','Project deleted. Local profiles could not be cleared.'));return}
     toast(t('프로젝트를 삭제했습니다.','Project deleted.'))
-   }catch(e){
-    error.textContent=String(e);error.hidden=false
-   }finally{
-    this.deleting=false
-    keep.disabled=close.disabled=remove.disabled=false
-   }
-  }
  }
  edit(p?:Project){
   const titleText=p?t('프로젝트 이름 변경','Rename project'):t('새 프로젝트','New project')
@@ -269,7 +245,7 @@ export class Hub {
     <div class="hubProgress ${complete?'graded':''}"><div class="flow"><b>${complete?icon('CircleCheck',15):''}${max?num(pct,Number(pct%1!==0))+'%':t('시작 전','New')}</b><small>${max?num(n)+' / '+num(max):''}</small></div><div><i style="width:${pct}%"></i></div></div>
     <time>${when.toLocaleDateString(ko?'ko-KR':'en-US',{month:'short',day:'numeric',year:'numeric'})} <small>${when.toLocaleTimeString(ko?'ko-KR':'en-US',{hour:'2-digit',minute:'2-digit'})}</small></time>
     <div class="projectActions">
-     <button type="button" class="icon rename" title="${t('이름 변경','Rename')}" aria-label="${t('이름 변경','Rename')} · ${esc(p.name)}">${icon('Ellipsis',19)}</button>
+     <button type="button" class="icon rename" title="${t('프로젝트 관리','Manage project')}" aria-label="${t('프로젝트 관리','Manage project')} · ${esc(p.name)}">${icon('Ellipsis',19)}</button>
      <button type="button" class="icon removeProjectButton" title="${t('프로젝트 삭제','Delete project')}" aria-label="${t('프로젝트 삭제','Delete project')} · ${esc(p.name)}">${icon('Trash2',16)}</button>
     </div>
    </article>`
@@ -279,8 +255,8 @@ export class Hub {
    row.onclick=e=>{
     if(this.current||this.deleting||this.busy())return
     const target=e.target as Element
-    if(target.closest('.removeProjectButton'))this.remove(p)
-    else if(target.closest('.rename'))this.edit(p)
+    if(target.closest('.removeProjectButton'))projectVisibility(this,p,true)
+    else if(target.closest('.rename'))projectMenu(this,p)
     else if(!target.closest('.projectActions,.modeHelp'))void this.enter(p)
    }
   })

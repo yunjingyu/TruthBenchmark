@@ -28,6 +28,12 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.2 · Manage published benchmark runs
+
+In a project's **··· → Manage world rankings** menu, connect GitHub to publish or withdraw individual full Truth 200 and Truth Challenge 150 runs. Deleting a project defaults to removing only the local project. To withdraw results too, select the individual submissions. Runs shared with other projects are marked.
+
+Withdrawal closes the selected submission issue. The next rankings refresh reflects the change. Saved answers and the public GitHub Gist remain available. To delete the public original separately, copy its URL and manage it on GitHub. Deleting that Gist prevents restoration of the original submission.
+
 ## 1.5.1 · Truth Challenge 150
 
 Choose a pack and section in Projects or Rankings. Challenge includes 40 tool calls, 40 situational reasoning tasks, 40 instruction-following tasks and 30 coding questions. The prompt targets twice the recommended token budget. The enforced cap is four times the recommendation, with no per-question deadline.

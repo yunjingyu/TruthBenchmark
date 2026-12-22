@@ -413,7 +413,8 @@ fn all_counts(s: &Inner) -> Res<BTreeMap<String, Counts>> {
             counts.add(idx, row.get(2).map_err(err)?, row.get(3).map_err(err)?)?;
         }
     }
-    let mut detached = reader.prepare("SELECT run_id FROM detached_runs").map_err(err)?;
+    let mut detached = reader.prepare("SELECT run_id FROM detached_runs
+        WHERE NOT EXISTS(SELECT 1 FROM projects p,json_each(p.meta,'$.ids') j WHERE j.value=detached_runs.run_id)").map_err(err)?;
     let ids = detached.query_map([], |r| r.get::<_,String>(0)).map_err(err)?;
     for id in ids {
         if let Some(counts) = result.get_mut(&id.map_err(err)?) {
@@ -959,7 +960,9 @@ mod tests {
             reader: Mutex::new(conn), writer: Mutex::new(memory()),
         };
         let counts = all_counts(&s).unwrap();
-        assert!(counts[run].detached);
+        assert!(!counts[run].detached, "still linked in the other project");
+        remove_project(&mut *s.reader.lock().unwrap(), &other, 4).unwrap();
+        assert!(all_counts(&s).unwrap()[run].detached);
         assert_eq!(counts[run].total, 1);
         let s = Inner { writer: s.reader, reader: s.writer, ..s };
         let mut stale = p;

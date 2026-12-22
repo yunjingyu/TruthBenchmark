@@ -20,6 +20,12 @@ Only enable answer sharing if the generated final text can be published. The cli
 Select a model to see each run, move the question and attempt selectors, scrub answer text or regrade a shared final answer with the local grader. Select several models to compare. The 40-second replay is a presentation timeline. Per-answer scrubbing uses recorded samples. Missing counts stay blank. Use settings copies the sampling and schedule into the next new Truth 200 setup. Choose the server, model and matching engine options yourself. Check all settings before starting.
 
 
+## 1.5.2 · Manage published benchmark runs
+
+In a project's **··· → Manage world rankings** menu, connect GitHub to publish or withdraw individual full Truth 200 and Truth Challenge 150 runs. Deleting a project defaults to removing only the local project. To withdraw results too, select the individual submissions. Runs shared with other projects are marked.
+
+Withdrawal closes the selected submission issue. The next rankings refresh reflects the change. Saved answers and the public GitHub Gist remain available. To delete the public original separately, copy its URL and manage it on GitHub. Deleting that Gist prevents restoration of the original submission.
+
 ## 1.5.1 · Truth Challenge 150
 
 새 프로젝트와 순위에서 문제집을 먼저 고르고 전체 또는 한 영역을 선택하세요. 툴 호출 40문항, 상황 추론 40문항, 지시 이행 40문항, 코딩 30문항입니다. 모델에 권장량의 2배를 안내하고 4배에서 생성을 제한합니다. 문항별 시간제한은 없습니다.

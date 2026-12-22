@@ -101,6 +101,83 @@ fn answer_files(extra: &str) -> Result<serde_json::Map<String, Value>, String> {
     Ok(files)
 }
 
+// Ranking visibility is independent of future automatic submissions.
+// Never edit the issue body or the public Gist when changing visibility.
+fn run_reference(issue: &Value, me: &Value, request: &Value) -> R {
+    let uid = me["id"].as_u64().filter(|id| *id > 0).ok_or("Sign in to GitHub")?;
+    if !me["login"].is_string() || me["login"] != request["login"]
+        || issue["user"]["id"] != uid || !issue["pull_request"].is_null()
+        || issue["number"] != request["issue"] {
+        return Err("Check GitHub account and run owner".into());
+    }
+    let reference: Value = serde_json::from_str(issue["body"].as_str().ok_or("Missing reference")?)
+        .map_err(|_| "Invalid run reference")?;
+    let gist = reference["gist"].as_str().ok_or("Missing Gist")?;
+    if !hex(gist,32) || issue["title"] != format!("Run {gist}")
+        || !hex(reference["sha"].as_str().unwrap_or(""),64)
+        || !hex(reference["rev"].as_str().unwrap_or(""),40)
+        || !matches!(issue["state"].as_str(),Some("open"|"closed"))
+        || ["gist","sha","rev"].iter().any(|&k| !request[k].is_null() && request[k]!=reference[k]) {
+        return Err("Run reference changed".into());
+    }
+    let excluded = issue["labels"].as_array().is_some_and(|labels|labels.iter().any(|v|v["name"]=="excluded"));
+    Ok(json!({"issue":issue["number"],"gist":gist,"sha":reference["sha"],"rev":reference["rev"],
+        "closed":issue["state"]=="closed","canRestore":issue["closed_by"]["id"]==uid && !excluded && issue["locked"]!=true}))
+}
+fn manage_run(action:&str, request:&Value, api:impl Fn(&str,&str,Value)->R) -> R {
+    let number=request["issue"].as_u64().filter(|n|*n>0).ok_or("Invalid issue")?;
+    let path=format!("{RESULT_ISSUES}/{number}");
+    let me=api("GET","user",Value::Null)?;
+    let issue=api("GET",&path,Value::Null)?;
+    let current=run_reference(&issue,&me,request)?;
+    if action=="run_status" {return Ok(current)}
+    if ["gist","sha","rev"].iter().any(|&k|request[k]!=current[k]) {return Err("Check the run again".into())}
+    let target=match action {
+        "withdraw_run" => "closed",
+        "restore_run" if current["canRestore"]==true => "open",
+        _ => return Err("Cannot change this ranking entry".into())
+    };
+    if issue["state"]==target {return Ok(current)}
+    let changed=api("PATCH",&path,json!({"state":target}))?;
+    if changed["state"]!=target {return Err("Ranking change not confirmed".into())}
+    run_reference(&changed,&me,request)
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+    #[test]
+    fn only_owned_pinned_runs_can_change_visibility(){
+        let me=json!({"id":12,"login":"owner"});
+        let gist="a".repeat(32);
+        let request=json!({"issue":17,"login":"owner","gist":gist,"sha":"b".repeat(64),"rev":"c".repeat(40)});
+        let issue=json!({"number":17,"title":format!("Run {gist}"),"state":"open","user":me,
+            "body":json!({"gist":gist,"sha":request["sha"],"rev":request["rev"]}).to_string()});
+        let api=|method:&str,path:&str,data:Value| -> R {
+            if path=="user" {return Ok(me.clone())}
+            assert_eq!(path,"repos/yunjingyu/TruthBenchmark-Results/issues/17");
+            if method=="GET" {return Ok(issue.clone())}
+            assert_eq!(method,"PATCH");
+            assert_eq!(data,json!({"state":"closed"}));
+            let mut closed=issue.clone();
+            closed["state"]=json!("closed");
+            closed["closed_by"]=me.clone();
+            Ok(closed)
+        };
+        assert_eq!(manage_run("withdraw_run",&request,api).unwrap()["closed"],true);
+        for key in ["login","gist","rev","sha"] {
+            let mut other=request.clone();
+            other[key]=Value::Null;
+            assert!(manage_run("withdraw_run",&other,api).is_err());
+        }
+        let mut other=issue.clone();
+        other["user"]["id"]=json!(21);
+        assert!(run_reference(&other,&me,&request).is_err());
+        assert!(manage_run("restore_run",&request,api).is_err());
+        assert!(manage_run("withdraw_run",&request,|_,_,_|Err("Offline".into())).is_err());
+    }
+}
+
 fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -111,6 +188,7 @@ pub fn community_enabled(enabled: bool) {
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_github(action: String, payload: Value) -> R {
     tauri::async_runtime::spawn_blocking(move||{
+ if matches!(action.as_str(),"run_status"|"withdraw_run"|"restore_run"){return manage_run(&action,&payload,gh)}
  if action=="account"{return Ok(gh("GET","user",Value::Null)?["login"].clone())}
  if !ENABLED.load(Ordering::SeqCst){return Err("Sharing disabled".into())}
  let id=payload["gist"].as_str().unwrap_or("");
@@ -321,11 +399,11 @@ pub async fn community_hardware() -> R {
 }
 
 // Performance shares are explicit per-result actions, independent of automatic Truth runs.
-const PF_ISSUES:&str="repos/yunjingyu/TruthBenchmark-Results/issues";
+const RESULT_ISSUES:&str="repos/yunjingyu/TruthBenchmark-Results/issues";
 fn performance_issues(login:&str)->R {
     let mut out=Vec::new();
     for page in 1.. {
-        let data=gh("GET",&format!("{PF_ISSUES}?state=open&creator={login}&per_page=100&page={page}"),Value::Null)?;
+        let data=gh("GET",&format!("{RESULT_ISSUES}?state=open&creator={login}&per_page=100&page={page}"),Value::Null)?;
         let rows=data.as_array().ok_or("GitHub issues unavailable")?;
         for issue in rows {
             if !issue["pull_request"].is_null() || issue["user"]["login"]!=login {continue}
@@ -352,7 +430,7 @@ pub async fn performance_share(login:String,action:String,id:String,row:Value,nu
         if action=="remove"&&number>0 {
             let current=existing.ok_or("Record changed. Refresh the list.")?;
             if current["row"]!=row{return Err("Record changed. Refresh the list.".into())}
-            let closed=gh("PATCH",&format!("{PF_ISSUES}/{number}"),json!({"state":"closed","body":"Withdrawn"}))?;
+            let closed=gh("PATCH",&format!("{RESULT_ISSUES}/{number}"),json!({"state":"closed","body":"Withdrawn"}))?;
             if closed["state"]!="closed"{return Err("Unable to withdraw".into())}
             return Ok(Value::Null)
         }
@@ -370,7 +448,7 @@ pub async fn performance_share(login:String,action:String,id:String,row:Value,nu
                 }else if !v.is_number()&&!v.is_null()&&!v.as_str().is_some_and(|s|s.len()<=160&&!s.contains(['/', '\\',':','@','<','>','\n','\r'])){return Err("Invalid metadata".into())}
             }
         } else {return Err("Invalid performance request".into())}
-        let issue=gh("POST",PF_ISSUES,json!({"title":format!("Performance {id}"),"body":row.to_string()}))?;
+        let issue=gh("POST",RESULT_ISSUES,json!({"title":format!("Performance {id}"),"body":row.to_string()}))?;
         Ok(issue["number"].clone())
     }).await.map_err(|_|"Performance sharing failed")?
 }
