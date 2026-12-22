@@ -8,7 +8,7 @@ export function guide(automatic=false){
  const tips=[
   ['hubPerf','Truth Performance',t('디코드와 프리필 속도를 측정해요.','Measure decode and prefill speeds.')],
   ['hubTokens',t('토큰 비교','Compare tokens'),t('프로젝트별 토큰 사용량을 비교해요.','Compare token use across projects.')],
-  ['importPack',t('문제집 가져오기','Import a pack'),t('내 문제집으로 평가할 때 사용해요.','Use your own set of questions.')],
+  ['importPack',t('문제집 선택','Choose pack'),t('문제집과 평가할 섹션을 선택해요.','Choose a pack and section.')],
   ['createProject',t('여기서 시작','Start here'),t('프로젝트를 만들고 모델을 연결해요.','Create a project and connect your model.')],
   ['hubRanks',t('월드 랭킹 보기','Explore world rankings'),'']
  ]

@@ -177,10 +177,65 @@ def grade_code(item, answer):
     return verdict(True, f"passed ({len(tests)}/{len(tests)})")
 
 
+def match_calls(expected, answer):
+    """Match declared calls only. No execution, order-independent, one-to-one."""
+    def obj(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("Duplicate field")
+        return value
+
+    answer = answer.strip()
+    if answer.startswith("```") and answer.endswith("```"):
+        tag, _, body = answer.partition("\n")
+        if tag.strip().lower() in ("```", "```json"):
+            answer = body[:-3].strip()
+    try:
+        calls = json.loads(answer, object_pairs_hook=obj)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(calls, list) or not calls or not all(
+        isinstance(c, dict) and set(c) == {"name", "arguments"}
+        and isinstance(c["name"], str) and isinstance(c["arguments"], dict)
+        for c in calls
+    ):
+        return None
+    if len(calls) != len(expected):
+        return False
+
+    def same(a, b):
+        if isinstance(a, str) and isinstance(b, str):
+            return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+        if isinstance(a, list) and isinstance(b, list):
+            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+        return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+    def valid(call, spec):
+        name, args = next(iter(spec.items()))
+        actual = call["arguments"]
+        return (call["name"] == name and actual.keys() <= args.keys()
+                and all(any(same(actual.get(key, ""), choice) for choice in choices)
+                        for key, choices in args.items()))
+
+    owners = {}
+    def assign(i, seen):
+        for n, spec in enumerate(expected):
+            if n in seen or not valid(calls[i], spec):
+                continue
+            seen.add(n)
+            if n not in owners or assign(owners[n], seen):
+                owners[n] = i
+                return True
+        return False
+    return all(assign(i, set()) for i in range(len(calls)))
+
 def grade(item, answer):
     if not isinstance(answer, str):
         raise TypeError("answer must be final content text")
     grader = item["grader"]
+    if grader == "tool-calls":
+        checked = match_calls(item["expected_calls"], answer)
+        return verdict(checked is True, "invalid-call-format" if checked is None else None)
     if grader == "boxed-integer":
         return grade_math(answer, item["answer"])
     if grader == "gpqa-letter":

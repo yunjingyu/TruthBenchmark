@@ -1,14 +1,18 @@
-.playerWrap{position:relative}
-.playerWrap .expandScore{position:absolute;top:calc((100% - 52px)*.74);left:18%;margin-top:-11px;background:#303740;color:var(--primary);border:1px solid #49545e;padding:0;width:29px;height:23px;z-index:1}
+.playerWrap{position:relative;container-type:inline-size}
+.playerWrap .expandScore{position:absolute;top:41.625cqw;left:16%;transform:translateY(-50%);min-width:0;min-height:0;background:#303740;color:var(--primary);border:1px solid #49545e;padding:0;width:clamp(23px,3cqw,36px);height:clamp(18px,2.4cqw,28px);z-index:1}
 .playerWrap.sheetOpen{max-width:100%!important;height:100%;display:flex;flex-direction:column}
 .playerWrap.sheetOpen :is(canvas,.expandScore){display:none}
 .scoreSheet:not([hidden]){display:flex;flex:1;flex-direction:column;min-height:0;justify-content:center;gap:12px;background:#20242b;padding:16px 18px;container-type:inline-size}
 .ssHead,.ssTabs,.ssLegend,.ssInfo,.ssLegend label,.ssLegend span{display:flex;align-items:center;gap:10px}
-.ssHead,.ssLegend{flex-wrap:wrap}
+.ssLegend{flex-wrap:wrap}
+.ssHead{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:10px}
+.ssHead .ssTabs{grid-column:1/-1;grid-row:2;min-width:0;scrollbar-width:thin}
 .ssHead>b{font-size:17px;margin-right:8px}
 .ssTabs{gap:3px;max-width:100%;overflow:auto}
 .ssHead button,.ssInfo button{font-size:13px;white-space:nowrap;height:32px;padding:0 10px;flex-shrink:0}
-.ssClose{margin-left:auto}
+.ssHead .ssClose{grid-column:2;grid-row:1;justify-self:end;background:#3eddb6;color:#082721;border:1px solid #60eacb;font-weight:750;gap:6px;height:34px;padding:0 13px;border-radius:8px}
+.ssHead .ssClose:hover{background:#76efd2}
+.ssHead .ssClose:focus-visible{outline:2px solid white;outline-offset:3px}
 .ssTabs button{border-color:transparent;background:none;color:var(--sub)}
 .ssTabs button[aria-pressed=true]{background:#133d36;color:var(--primary);border-color:#276858}
 .ssLegend{font-size:12px;color:var(--sub);gap:14px}
@@ -36,3 +40,5 @@
 .ssInfo .grow{display:grid;gap:5px;min-width:0}
 .ssInfo :is(strong,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container(max-width:760px){.ssHead button{font-size:12px;padding:0 6px}.ssLegend{gap:7px}.ssHead>b{font-size:14px}}
+
+.ssQuestion small em{font:600 10px Segoe UI,sans-serif;color:#96c7bf}

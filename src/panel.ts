@@ -95,7 +95,7 @@ export class Inspector {
     <details id="reason" hidden><summary>${t('추론 보기','Reasoning')}</summary><div class="qa" id="think"></div></details>
     <div id="answer" class="qa answer"></div>`
    const prompt=$('#prompt'),expand=$('#expandQ'),copy=$('#copyQ')
-   const caption=()=>{expand.innerHTML=(this.expanded?t('접기','Collapse'):t('질문 펼치기','Full question'))+icon(this.expanded?'ChevronUp':'ChevronDown',14)}
+   const caption=()=>{prompt.hidden=!this.expanded;expand.setAttribute('aria-expanded',String(this.expanded));expand.innerHTML=(this.expanded?t('접기','Collapse'):t('질문 펼치기','Full question'))+icon(this.expanded?'ChevronUp':'ChevronDown',14)}
    caption()
    expand.onclick=()=>{this.expanded=!this.expanded;prompt.classList.toggle('open',this.expanded);caption()}
    copy.onclick=async()=>{await navigator.clipboard.writeText(q.prompt);copy.innerHTML=icon('Check')}
@@ -185,7 +185,7 @@ export class Inspector {
    return
   }
   if(!committed)answer.textContent=t('불러오는 중…','Loading…')
-  invoke<Detail|null>('load_detail',{id,idx,rep}).then(d=>{
+  invoke<Detail|null>('load_detail',{id,idx:a?.originalIndex??idx,rep}).then(d=>{
    if(!valid())return
    if(d){this.stream(d);this.timeline(d)}
    else clear()

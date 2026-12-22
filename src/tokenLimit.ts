@@ -4,15 +4,16 @@ export function tokenShortcuts(input:HTMLInputElement) {
   const row=document.createElement('div')
   row.style.cssText='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0'
   row.append(t('최대 출력 토큰','Max output tokens'))
-  for(const k of [32,64,128]){
+  const limits:[string,number][]=[32,64,128].map(k=>[k+'K',k*1024])
+  for(const [label,limit] of limits){
     const b=document.createElement('button')
     b.type='button'
     b.className='tiny'
-    b.textContent=k+'K'
-    b.title=String(k*1024)
+    b.textContent=label
+    b.title=String(limit)
     b.onclick=()=>{
       if(input.readOnly||input.disabled)return
-      input.value=String(k*1024)
+      input.value=String(limit)
       input.dispatchEvent(new Event('input',{bubbles:true}))
     }
     row.append(b)

@@ -1,5 +1,20 @@
 // Wire format. No prompt, chain of thought, endpoint, private label or arbitrary server options.
 export const PACK='12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02'
+export const CHALLENGE='7c343042df46c8a3bf79f0305a3ffd1ccaa75a530ea4440d971ec0310e177899'
+export const packLength=hash=>hash===PACK?200:hash===CHALLENGE?150:0
+export const sectionIndex=(hash,i)=>Math.floor(i/(hash===CHALLENGE?40:50))
+export const packName=hash=>hash===CHALLENGE?'Truth Challenge 150':'Truth 200'
+export function scopeRecords(data,hash,section=-1){
+ const total=packLength(hash)
+ if(!total)throw Error('Unknown question pack')
+ const records=data.records.filter(r=>r.header.pack===hash)
+ if(section<0)return {...data,records:records.map(r=>({...r,sectionCount:total}))}
+ const size=hash===CHALLENGE?(section===3?30:40):50
+ return {...data,records:records.filter(r=>Number.isInteger(r.areas?.[section])).map(r=>({
+  ...r,full:r,correct:r.areas[section],sectionCount:size,accuracy:100*r.areas[section]/size,
+  tokens:null,decode:null,prefill:null,tts:null,outputRate:null,inputRate:null,perCorrect:null,ttft:null,duration:null,loops:null
+ }))}
+}
 const utf=new TextEncoder()
 export async function digest(text){
  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',utf.encode(text)))].map(x=>x.toString(16).padStart(2,'0')).join('')
@@ -37,28 +52,28 @@ export function metrics(a){
  }
  return row
 }
-export function shareable(idx,text){
- return (idx<100||idx>=150)&&typeof text==='string'&&!/<\/?(?:think|analysis|reasoning)|\[\/?THINK\]|<\|(?:channel|analysis)\|>/i.test(text)
+export function shareable(idx,text,pack=PACK){
+ return (pack===CHALLENGE||idx<100||idx>=150)&&typeof text==='string'&&!/<\/?(?:think|analysis|reasoning)|\[\/?THINK\]|<\|(?:channel|analysis)\|>/i.test(text)
 }
 // Keep the pinned hash-only run readable by earlier clients. Only final text and
 // its row position belong in the optional attachment, never the detail object.
-export async function legacyAnswers(rows,texts){
+export async function legacyAnswers(rows,texts,pack=PACK){
  if(texts.length!==rows.length)throw Error('Incomplete answer set')
  const entries=[]
  for(let i=0;i<rows.length;i++){
   const text=texts[i],r=rows[i]
   if(typeof text!=='string'||await digest(text)!==r.answerHash)throw Error('Answer mismatch #'+(r.idx+1))
-  if(text.trim()&&shareable(r.idx,text))entries.push([i,text])
+  if(text.trim()&&shareable(r.idx,text,pack))entries.push([i,text])
  }
  if(!entries.length)throw Error('No shareable answers')
  return {...await compress(entries),count:entries.length,entries}
 }
-export async function sample(a,d,publish){
+export async function sample(a,d,publish,pack=PACK){
  if(!d||typeof d.text!=='string'||!['pass','fail','limit'].includes(a.status))throw Error('Incomplete answer')
  const row=metrics(a)
  row.answerHash=await digest(d.text)
  // GPQA answers may echo non-public items. Never publish those or streamed reasoning.
- const text=publish&&shareable(a.idx,d.text)
+ const text=publish&&shareable(a.idx,d.text,pack)
  if(text)row.answer=d.text
  const pts=[],p=d.points||[]
  let ms=-500,n=0,len=0
@@ -84,8 +99,8 @@ export function modelProfile(p){
  return out
 }
 export function legacyReport(run,app,profile,rows){
- if(run.pack!==PACK||run.archive||!run.settings)throw Error('Original Truth 200 run required')
- const header={schema:1,legacy:true,app,grader:'legacy',nonce:crypto.randomUUID(),pack:PACK,
+ if(!packLength(run.pack)||run.archive||!run.settings)throw Error('Original full run required')
+ const header={schema:1,legacy:true,app,grader:'legacy',nonce:crypto.randomUUID(),pack:run.pack,
   mode:run.mode,settings:cleanSettings(run.settings),profile:modelProfile(profile),answers:false}
  return {header,online:false,duration:null,rows}
 }

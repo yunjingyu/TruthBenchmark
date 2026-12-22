@@ -609,7 +609,7 @@ fn observation(raw: &Value, shared: bool, size:usize) -> Res<Value> {
     if let Some(src @ ("server" | "client" | "unavailable")) = raw["source"].as_str() {
         out.insert("source".into(), json!(src));
     }
-    if let Some(finish @ ("stop" | "length" | "done" | "error" | "eos" | "max_tokens")) =
+    if let Some(finish @ ("stop" | "length" | "done" | "error" | "eos" | "max_tokens" | "pack_deadline" | "pack_tokens" | "loop_reasoning" | "loop_answer")) =
         raw["finish"].as_str()
     {
         out.insert("finish".into(), json!(finish));
@@ -707,7 +707,8 @@ fn validate_completed(obs: &Value, detail: &Value) -> Res<()> {
     }
     match (obs["status"].as_str(), obs["finish"].as_str()) {
         (Some("pass" | "fail"), Some("stop" | "eos" | "done")) if !answer.trim().is_empty() => Ok(()),
-        (Some("limit"), Some("length" | "max_tokens")) => Ok(()),
+        (Some("fail"), Some("pack_deadline" | "loop_reasoning" | "loop_answer")) => Ok(()),
+        (Some("limit"), Some("length" | "max_tokens" | "pack_tokens")) => Ok(()),
         _ => Err("미완료 응답은 저장할 수 없습니다.".into()),
     }
 }
@@ -886,7 +887,11 @@ mod tests {
         for status in ["running","error","waiting","limit"] {
             assert!(validate_completed(&json!({"status":status,"finish":"stop"}), &answer).is_err());
         }
-        for finish in ["length","max_tokens"] {
+        for finish in ["pack_deadline","loop_reasoning","loop_answer"] {
+            assert!(validate_completed(&json!({"status":"fail","finish":finish}), &partial).is_ok());
+            assert!(validate_completed(&json!({"status":"pass","finish":finish}), &answer).is_err());
+        }
+        for finish in ["length","max_tokens","pack_tokens"] {
             assert!(validate_completed(&json!({"status":"limit","finish":finish}), &partial).is_ok());
         }
     }

@@ -11,13 +11,21 @@ The model tree groups recognized quantization suffixes under the base model. Dis
 For a local Basalt or Ogre server, the app can match a streaming request to one active slot. It checks the local server identity, model, prompt length, output limit and timing. When needed, the same local service renders and tokenizes the prompt to determine its length. Live slot values are display-only. Prefill stays pending if the server reports prompt time only at completion. Saved scores and leaderboard metrics use the completed response.
 
 1. For automatic submissions open **Projects → Settings → GitHub → World rankings** and save. If necessary the app downloads a checksum-pinned portable GitHub CLI and opens GitHub device sign-in. Only enter the code on github.com/login/device. An existing authorized CLI account is reused.
-2. A new full Truth 200 run uses the server model identifier for its public name. When available, the app reads engine settings, primary weight format and actual model files from a matching local server, and matches its GPU to the serving process. A matched manual profile overrides detection. Older opt-ins stay restricted to listed profiles. Metadata that is unavailable, including remote hardware, is not inferred from the client PC.
+2. A new full Truth 200 run or separately opted-in Challenge 150 run uses the server model identifier for its public name. When available, the app reads engine settings, primary weight format and actual model files from a matching local server, and matches its GPU to the serving process. A matched manual profile overrides detection. Older opt-ins stay restricted to listed profiles. Metadata that is unavailable, including remote hardware, is not inferred from the client PC.
 3. The first file check can take time. The app caches SHA-256 by path, size and modification time. For shards, it hashes the sorted newline-separated digests. File size is the sum of bytes. File bpw includes headers.
 4. A public Gist records the session header at launch. Once all items finish, the app submits compressed per-question data and a GitHub issue linking the revision and checksum. A submission receipt is not a ranking guarantee. A stopped run does not submit partial answers. The public start header remains visible. Offline starts are marked for review. Pending submissions retry while the app runs. Turning off cancels queued submissions. Already public copies persist.
 
 Only enable answer sharing if the generated final text can be published. The client omits GPQA answers, separate reasoning fields, prompts, local filenames, endpoints, API keys and raw extra options. Servers can mix private content into final answers. Check your server before opting in.
 
 Select a model to see each run, move the question and attempt selectors, scrub answer text or regrade a shared final answer with the local grader. Select several models to compare. The 40-second replay is a presentation timeline. Per-answer scrubbing uses recorded samples. Missing counts stay blank. Use settings copies the sampling and schedule into the next new Truth 200 setup. Choose the server, model and matching engine options yourself. Check all settings before starting.
+
+
+## 1.5.1 · Truth Challenge 150
+
+새 프로젝트와 순위에서 문제집을 먼저 고르고 전체 또는 한 영역을 선택하세요. 툴 호출 40문항, 상황 추론 40문항, 지시 이행 40문항, 코딩 30문항입니다. 모델에 권장량의 2배를 안내하고 4배에서 생성을 제한합니다. 문항별 시간제한은 없습니다.
+
+월드 랭킹은 문제집별 전체 완주 기록에서 영역별 정답률을 계산합니다. 한 영역만 실행한 기록은 개인 순위에서 볼 수 있습니다. 챌린지 자동 등록은 연동 설정에서 따로 켭니다. Truth Performance에서는 모델 카드를 펼쳐 양자화·GPU·엔진별 기록을 비교할 수 있습니다.
+
 
 ## 한국어
 
@@ -29,7 +37,7 @@ Select a model to see each run, move the question and attempt selectors, scrub a
 
 ## Publish a previous run (Legacy)
 
-In Projects → Settings, open **Publish a previous run**. Select a complete local Truth 200 run, enter its original app version and a public model name. The version is declared by the contributor. Choose MoE experts or Dense FFN and enter only that main weight format and bpw. Attach a matching file to calculate SHA-256 and size, or leave unknown values empty. Never substitute a section hash for the full file hash.
+In Projects → Settings, open **Publish a previous run**. Select a complete local Truth 200 or Truth Challenge 150 run, enter its original app version and a public model name. The version is declared by the contributor. Choose MoE experts or Dense FFN and enter only that main weight format and bpw. Attach a matching file to calculate SHA-256 and size, or leave unknown values empty. Never substitute a section hash for the full file hash.
 
 Review the account, settings, metrics and recalculated score. **Publish only this run** posts this record without changing automatic submission. A public Gist and issue contain the report, including answer hashes. Final answers are off by default. To share them, check **Share final answers for this run**, review the text and confirm. For a published Legacy run, select the same record and choose **Add answers to existing run**. The app matches the original answer hashes, keeps its scores and attaches text to the same public Gist. Empty responses, GPQA answers, reasoning, local labels and file paths are excluded. Public revisions may persist. Legacy reports have no verified start time and are grouped separately. Missing totals are displayed as a dash.
 

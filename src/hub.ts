@@ -1,3 +1,4 @@
+import {packOptions,sections,sectionName,type Scope} from './packScope'
 import {guide} from './guide'
 import {invoke} from '@tauri-apps/api/core'
 import {archive, Mode, modeName, number as num, Pack, PackInfo, quick, Run, standard, palette} from './domain'
@@ -29,6 +30,28 @@ export class Hub {
  onRanks:()=>void=()=>{}
  current?:Project
  packs:PackInfo[]=[]
+ selection?:Scope
+ get rootHash(){return this.selection?.root.hash??this.packs.find(p=>p.hash===this.pack.hash)?.parent??this.pack.hash}
+ get sectionKey(){return this.selection?.section??this.packs.find(p=>p.hash===this.pack.hash)?.section??''}
+ packLabel(p:PackInfo){
+  return p.parent?(this.packs.find(x=>x.hash===p.parent)?.name||p.name)+' · '+sectionName(p.section!):p.name
+ }
+ choosePack(){
+  dialog(t('문제집 선택','Choose a pack'),`<section class="stack padded"><label>${t('대분류 · 문제집','Question pack')}<select id="pickRoot">${this.packOptions()}</select></label><label>${t('중분류 · 섹션','Section')}<select id="pickPart"></select></label><div class="flow"><button class="primary" id="pickApply">${t('선택','Select')}</button></div></section>`,'small')
+  const root=$<HTMLSelectElement>('#pickRoot'),part=$<HTMLSelectElement>('#pickPart'),apply=$<HTMLButtonElement>('#pickApply')
+  let scope:Scope|undefined
+  const update=(key='')=>{apply.disabled=true;void sections(root,part,key,s=>{scope=s;apply.disabled=false})}
+  root.onchange=()=>update()
+  update(this.sectionKey)
+  apply.onclick=async()=>{
+   if(!scope)return
+   try{
+    apply.disabled=root.disabled=part.disabled=true
+    await this.activateScope(scope)
+    modal().close();this.show()
+   }catch(e){toast(e);root.disabled=false;update()}
+  }
+ }
  projects:Project[]=[]
  counts:Counts={}
  filter='all'
@@ -74,12 +97,27 @@ export class Hub {
    catch(e){this.failedWrites.add(snapshot.id);toast(e)}
   })
  }
+ async activateScope(scope:Scope){
+    const {root,section}=scope
+    let hash=root.hash
+    if(section){
+     const item=await invoke<PackInfo>('section_pack',{parent:hash,category:section})
+     hash=item.hash
+     if(!this.packs.some(x=>x.hash===hash))this.packs.push(item)
+    }
+    if(this.pack.hash!==hash)this.pack=await invoke<Pack>('select_pack',{hash})
+    this.selection=scope
+    return hash
+ }
  async enter(p:Project){
   if(this.deleting||this.current||this.busy())return
   clearInterval(this.timer)
   this.current=p
   try{
    if(this.pack.hash!==p.pack)this.pack=await invoke<Pack>('select_pack',{hash:p.pack})
+   const meta=this.packs.find(x=>x.hash===p.pack)
+   if(meta?.parent)this.pack.name=this.packLabel(meta)
+   if(this.selection&&(this.selection.root.hash!==(meta?.parent??p.pack)||this.selection.section!==(meta?.section??'')))this.selection=undefined
    await this.open(p.ids,p.mode)
   }catch(e){this.current=undefined;this.show();toast(e)}
  }
@@ -127,8 +165,9 @@ export class Hub {
   const titleText=p?t('프로젝트 이름 변경','Rename project'):t('새 프로젝트','New project')
   dialog(titleText,`<form id="projectForm" class="stack padded">
    <label>${t('프로젝트 이름','Project name')}<input id="projectName" autocomplete="off" required value="${esc(p?.name)}" placeholder="${t('모델 또는 비교할 주제','Model or comparison name')}"></label>
-   ${p?'':`<div class="flow"><strong>${t('문제집','Question pack')}</strong><button id="loadPack" type="button" class="bare tiny">${icon('Upload',14)} JSON / JSONL</button></div>
-   <select id="packChoice" required aria-label="${t('문제집','Question pack')}">${this.packOptions()}</select>
+   ${p?'':`<div class="flow"><strong>${t('대분류 · 문제집','Question pack')}</strong></div>
+   <select id="packChoice" required aria-label="${t('대분류 · 문제집','Question pack')}">${this.packOptions()}</select>
+   <label>${t('중분류 · 섹션','Section')}<select id="sectionChoice"></select></label>
    <div class="row"><strong>${t('평가 방식','Scoring')}</strong>${modeHelp()}</div>
    <div class="choices">${['Quick','Standard','Custom'].map((name,i)=>`<label><input type="radio" name="policy" value="${i}" ${i===0?'checked':''}><span><b>${name} ${modeHelp((['quick','standard','custom'] as const)[i])}</b><small>${[t('문항당 1회','1 per question'),t('3회 중 2회','2 of 3'),t('직접 설정','Your rules')][i]}</small></span></label>`).join('')}</div>
    <div id="threshold" class="pair" hidden><label>${t('반복 횟수','Attempts')}<input id="times" type="number" min="1" max="4294967295" value="3"></label><label>${t('최소 정답 횟수','Required passes')}<input id="passes" type="number" min="1" value="2"></label></div>`}
@@ -138,7 +177,16 @@ export class Hub {
   input.focus();input.select()
   $('#cancelProject').onclick=()=>modal().close()
   const chosen=()=>Number(new FormData(form).get('policy'))
-  if(!p)$('#loadPack').onclick=()=>this.importPack(true)
+  let scope:Scope|undefined
+  if(!p){
+   const choice=$<HTMLSelectElement>('#packChoice')
+   const change=(key='')=>{
+    scope=undefined
+    void sections(choice,$<HTMLSelectElement>('#sectionChoice'),key,v=>{scope=v})
+   }
+   choice.onchange=()=>change()
+   change(this.sectionKey)
+  }
   if(!p)form.onchange=()=>{$('#threshold').hidden=chosen()!==2}
   form.onsubmit=async e=>{
    e.preventDefault()
@@ -151,42 +199,25 @@ export class Hub {
     }
     const mode:Mode=chosen()===0?quick:chosen()===1?standard:{kind:'custom',count:+$<HTMLInputElement>('#times').value,need:+$<HTMLInputElement>('#passes').value}
     if(!mode.need||mode.need>mode.count)throw Error(t('횟수와 정답 기준을 확인하세요.','Check the pass threshold.'))
-    const hash=$<HTMLSelectElement>('#packChoice').value
-    if(this.pack.hash!==hash)this.pack=await invoke<Pack>('select_pack',{hash})
+    if(!scope)throw Error(t('문제집을 선택하세요.','Choose a pack.'))
+    const hash=await this.activateScope(scope)
     const project=make(name,mode,hash)
     await save(project);this.projects.unshift(project);modal().close();await this.enter(project)
    }catch(err){error.textContent=String(err)}finally{submit.disabled=false;this.edits--}
   }
  }
- packOptions(){
-  return this.packs.map(p=>'<option value="'+esc(p.hash)+'" '+(p.hash===this.pack.hash?'selected':'')+'>'+esc(p.name)+' · '+num(p.count)+t('문항',' questions')+(p.kind==='custom'?' · '+p.hash.slice(0,7):'')+'</option>').join('')
- }
- async importPack(inForm=false){
-  this.edits++
-  try{
-   const loaded=await invoke<Pack|null>('import_pack')
-   if(!loaded)return
-   this.pack=loaded;this.packs=await invoke<PackInfo[]>('list_packs')
-   if(inForm&&$('#packChoice')){
-    $('#packChoice').innerHTML=this.packOptions()
-    if(!$<HTMLInputElement>('#projectName').value)$<HTMLInputElement>('#projectName').value=loaded.name
-   }else this.edit()
-  }catch(e){
-   if(inForm&&$('#creationError'))$('#creationError').textContent=String(e)
-   else toast(e)
-  }finally{this.edits--}
- }
+ packOptions(){return packOptions(this.packs,this.selection?.root.hash??'')}
  show(){
   this.current=undefined;language(ko)
   $('#app').innerHTML=`<header class="hubHeader">${workspaceTabs(false)}<div class="tools"><button class="bare" id="hubGuide">${icon('BookOpen',16)}${t('도움말','Help')}</button><button class="bare" id="hubRanks">${icon('ChartNoAxesCombined',16)}${t('랭킹','Rankings')}</button><button id="hubSettings" class="bare">${icon('Settings2',16)}${t('설정','Settings')}</button><button class="bare" id="hubLang">${icon('Globe2',16)}${ko?'EN':'한국어'}</button></div></header>
    <main class="hub"><section class="hubContent">
-    <div class="flow heading"><h1>${t('프로젝트','Projects')} <span>${this.projects.length}</span></h1><div class="row"><button id="hubTokens">${icon('ChartColumn',17)} ${t('프로젝트 간 토큰 비교','Compare project tokens')}</button><button id="importPack">${icon('Upload',16)} ${t('문제집 가져오기','Import pack')}</button><button id="createProject" class="primary">${icon('Plus',19)} ${t('새 프로젝트','New project')}</button></div></div>
+    <div class="flow heading"><h1>${t('프로젝트','Projects')} <span>${this.projects.length}</span></h1><div class="row"><button id="hubTokens">${icon('ChartColumn',17)} ${t('프로젝트 간 토큰 비교','Compare project tokens')}</button><button id="importPack">${icon('Layers',16)} <span class="clip">${this.selection?esc(this.selection.root.name+(this.selection.section?' · '+sectionName(this.selection.section):'')):t('문제집 선택','Choose pack')}</span>${icon('ChevronDown',14)}</button><button id="createProject" class="primary">${icon('Plus',19)} ${t('새 프로젝트','New project')}</button></div></div>
     <div class="flow hubBar"><div class="row">${['all','open','done'].map((k,i)=>`<button data-filter="${k}" class="bare">${[t('전체','All'),t('진행 중','In progress'),t('완료','Completed')][i]}</button>`).join('')}</div>
     <div class="row"><label class="searchBox">${icon('Search',16)}<input id="searchProject" placeholder="${t('프로젝트 또는 모델 검색','Search projects or models')}" type="search" value="${esc(this.search)}"></label>
     <select id="order" aria-label="${t('정렬','Order')}"><option value="date">${t('최근 변경순','Recently updated')}</option><option value="name">${t('이름순','Name')}</option></select></div></div>
     <div class="hubGrid columnTitle"><span>${t('프로젝트 이름','Project name')}</span><span>${t('평가 모드','Mode')}</span><span>${t('진행률','Progress')}</span><span>${t('마지막 변경','Last updated')}</span><span></span></div>
     <div id="rows"></div></section></main>
-   <footer class="appFoot"><span>${icon('MonitorPlay',15)} ${platformName}</span><span>${this.packs.length} ${t('문제집','packs')}</span>${footer()}</footer>`
+   <footer class="appFoot"><span>${icon('MonitorPlay',15)} ${platformName}</span><span>${this.packs.filter(x=>!x.parent).length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
   $('#hubGuide').onclick=()=>guide()
   $('#hubPerf').onclick=this.onPerf
@@ -201,7 +232,7 @@ export class Hub {
   $('#updateBadge').onclick=aboutApp
   refreshUpdates()
   $('#hubTokens').onclick=()=>pickProjectTokens(this)
-  $('#importPack').onclick=()=>this.importPack()
+  $('#importPack').onclick=()=>this.choosePack()
   $('#createProject').onclick=()=>this.edit()
   $('#hubLang').onclick=()=>{language(!ko);this.show()}
   document.querySelectorAll<HTMLElement>('[data-filter]').forEach(b=>b.onclick=()=>{this.filter=b.dataset.filter!;this.render()})
@@ -233,7 +264,7 @@ export class Hub {
    const chart=runs.map((_,i)=>`<i style="--length:${Math.max(0,100*done[i]*runs.length/Math.max(1,max))}%;--tint:${palette[i%palette.length]}"></i>`).join('')
    return `<article class="hubGrid projectRow" data-id="${p.id}">
     <div class="projectTitle"><div class="mini" aria-hidden="true">${chart||icon('FolderOpen',24)}</div>
-    <div class="grow"><button class="projectOpen clip" title="${esc(p.name)}">${esc(p.name)}</button><div class="clip tags"><span>${esc(source?.name||t('문제집 누락','Pack missing'))}</span>${runs.map((r,i)=>`<span style="--c:${palette[i%palette.length]}"><i class="dot"></i>${esc(localName(r))}</span>`).join('')||t('아직 실행 기록이 없습니다','No runs yet')}</div></div></div>
+    <div class="grow"><button class="projectOpen clip" title="${esc(p.name)}">${esc(p.name)}</button><div class="clip tags"><span>${esc(source?this.packLabel(source):t('문제집 누락','Pack missing'))}</span>${runs.map((r,i)=>`<span style="--c:${palette[i%palette.length]}"><i class="dot"></i>${esc(localName(r))}</span>`).join('')||t('아직 실행 기록이 없습니다','No runs yet')}</div></div></div>
     <span class="hubMode">${p.mode.kind==='archive'?t('원본 기록','Original'):modeName(p.mode)} ${modeHelp(p.mode.kind)}</span>
     <div class="hubProgress ${complete?'graded':''}"><div class="flow"><b>${complete?icon('CircleCheck',15):''}${max?num(pct,Number(pct%1!==0))+'%':t('시작 전','New')}</b><small>${max?num(n)+' / '+num(max):''}</small></div><div><i style="width:${pct}%"></i></div></div>
     <time>${when.toLocaleDateString(ko?'ko-KR':'en-US',{month:'short',day:'numeric',year:'numeric'})} <small>${when.toLocaleTimeString(ko?'ko-KR':'en-US',{hour:'2-digit',minute:'2-digit'})}</small></time>

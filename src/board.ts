@@ -1,3 +1,4 @@
+import {questionLevel} from './domain'
 import {ScoreSheet} from './scoreSheet'
 import {liveView} from './live'
 import {scheduleLabel} from './community/rank.mjs'
@@ -49,7 +50,7 @@ export class Board{
     current:x.live&&!video?(this.holdLive&&this.pinned&&this.active.some(a=>a.line===x&&a.idx===this.idx)?this.idx:x.current):undefined,mode:x.live?'live' as const:'replay' as const}
   })
   return {title:this.lines.every(x=>x.run.archive)?'Qwen4-35B-A3B':(new Set(this.lines.map(x=>x.run.model))).size===1?this.lines[0].run.model:english?'Model comparison':'모델 비교',lang:english?'en':'ko',models,
-   questions:this.pack.items.map((q,i)=>({id:q.id,category:q.category,source:langSource(q,i,!english),title:video&&!q.custom&&q.category==='reason'?'GPQA Diamond   ·   #'+(i-99):english?q.en:q.ko,emphasis:this.mode.kind==='archive'&&[67,93,134].includes(i)})),
+   questions:this.pack.items.map((q,i)=>({id:q.id,category:q.category,level:questionLevel(q),budget:q.difficulty?undefined:q.recommended_tokens,source:langSource(q,i,!english),title:video&&!q.custom&&q.category==='reason'?'GPQA Diamond   ·   #'+(i-99):english?q.en:q.ko,emphasis:this.mode.kind==='archive'&&[67,93,134].includes(i)})),
    liveIndex:focus,results:this.lines.map(x=>results(x,this.mode).map((v,i)=>!x.live&&x.current===undefined&&focus!==undefined&&i>focus?{status:'waiting' as const,tokens:null}:v))}
  }
  mount(){

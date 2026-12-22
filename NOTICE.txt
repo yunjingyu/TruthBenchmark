@@ -13,3 +13,24 @@ Linux grading setup, WASI process isolation, Vite configuration and browser
 bridge adapted from AstroMao's web-linux contribution at
 https://github.com/AstroMao/TruthBenchmark/commit/c4898438e0d520253173cf3a3bbfef2ecde927a6
 The browser now calls the shared Rust engine over a local HTTP connection.
+
+Truth Challenge 150 (1.5.1)
+A selection with localized titles, regrouped items, adapted prompts, answer
+formats, scoring metadata and token policies. The original sources retain
+their own terms. The application MIT license is not a license to their data.
+
+* 40 tool calls from the Berkeley Function Calling Leaderboard (Gorilla team),
+  https://huggingface.co/datasets/gorilla-llm/Berkeley-Function-Calling-Leaderboard
+  Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+* 40 situational reasoning questions from MuSR by Sprague, Ye, Bostrom,
+  Chaudhuri and Durrett, https://huggingface.co/datasets/TAUR-Lab/MuSR
+  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+* 40 instruction-following prompts from Google IFEval, Zhou et al.,
+  https://huggingface.co/datasets/google/IFEval
+  Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+* 30 coding questions from SuperGPQA by the M-A-P team and contributors,
+  https://github.com/SuperGPQA/SuperGPQA
+  Database attribution under ODC-BY 1.0,
+  https://opendatacommons.org/licenses/by/1-0/
+  Underlying material remains subject to its original terms, including
+  upstream datasets cited there such as https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro.

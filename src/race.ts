@@ -5,7 +5,7 @@ export type RaceData = {
   title: string
   lang: 'ko' | 'en'
   models: { name: string; color: string; current?: number; schedule?: string }[]
-  questions: { id: string; title: string; category: string; source: string; emphasis?: boolean }[]
+  questions: { id: string; title: string; level?:string; budget?:number; category: string; source: string; emphasis?: boolean }[]
   results: RaceResult[][]
   liveIndex?: number
   range?: { start: number; total: number }
@@ -120,7 +120,12 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
   const t = (ko: string, eng: string) => en ? eng : ko
   const categories: Record<string, string> = {
     math: t('수학', 'Math'), code: t('코딩', 'Coding'), reason: t('과학 추론', 'Science'),
-    ifeval: t('지시 이행', 'Instruction following')
+    tools:t('툴 호출','Tool calls'), situation:t('상황 추론','Situations'),
+    ifeval: t('지시 이행', 'Instruction following'),
+    Everyday:t('일상 추론','Everyday'), Variations:t('변형 문제','Variations'),
+    Relevance:t('정보 선별','Relevance'), Rules:t('규칙 적용','Rules'),
+    Code:t('코드 추적','Code'), SpaceTime:t('시공간','Space & time'),
+    Logic:t('논리','Logic'), Exceptions:t('예외 처리','Exceptions')
   }
   const labels: Record<RaceStatus, string> = {
     pass: t('정답', 'Correct'), fail: t('오답', 'Incorrect'), limit: t('한도 초과', 'Limit hit'),
@@ -348,12 +353,17 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
   groups.forEach(({ category: kind, start, end, x, width, step }) => {
     const on = highlighted >= start && highlighted < end
     const range = end - start === 1 ? '#' + (offset + end) : (offset + start + 1) + ' – ' + (offset + end)
-    if (!compact && width >= 170) {
-      txt(x, 710, category(kind), 19, 650, on ? accent : fg, 'left', width - 96)
-      txt(x + width - 1, 710, range, 16, 540, on ? fg : sub, 'right', 93)
-    } else if (!compact) {
-      txt(x, 699, category(kind), 16, 650, on ? accent : fg, 'left', width)
-      txt(x, 718, range, 14, 540, on ? fg : sub, 'left', width)
+    if (!compact) {
+      const center = x + width / 2
+      const label = category(kind)
+      const heading = label + '  ·  ' + range
+      c.font = '650 19px "Segoe UI","Noto Sans KR","Malgun Gothic",sans-serif'
+      if (c.measureText(heading).width <= width - 8) {
+        txt(center, 710, heading, 19, 650, on ? accent : fg, 'center', width - 8)
+      } else {
+        txt(center, 698, label, 16, 650, on ? accent : fg, 'center', width - 4)
+        txt(center, 718, range, 14, 540, on ? fg : sub, 'center', width - 4)
+      }
     }
     rows.forEach(({ row }, m) => {
       const y = gridY + (m + .5) * rowPitch
@@ -365,19 +375,30 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
           colors[i < revealed ? row[i]?.status ?? 'waiting' : 'waiting'], 1.25)
       }
     })
-    if (kind !== 'code') return
-    const difficulty = (i: number) => data.questions[i]?.source.match(/\b(easy|medium|hard)\b|쉬움|보통|어려움/i)?.[0]
-    for (let i = start; i < end;) {
-      const label = difficulty(i)
-      let j = i + 1
-      while (j < end && difficulty(j) === label) j++
-      if (label) {
-        const left = x + step * (i - start), w = step * (j - i)
-        const color = highlighted >= i && highlighted < j ? accent : sub
-        rect(left, 832, w - 3, 1.35, color)
-        txt(left + w / 2 - 1, 849, label, 15, 600, color, 'center', w - 3)
+    const level=(i:number)=>data.questions[i]?.level
+    const bands=[]
+    for(let i=start;i<end;){
+      const name=level(i),budget=data.questions[i].budget
+      let j=i+1
+      while(j<end&&level(j)===name&&data.questions[j].budget===budget)j++
+      if(name)bands.push({name,budget,i,j})
+      i=j
+    }
+    const narrow=bands.some(r=>(r.j-r.i)*step<72)
+    for(const [k,{name,budget,i,j}] of bands.entries()){
+      const left=x+step*(i-start),w=step*(j-i)
+      const color=highlighted>=i&&highlighted<j?accent:sub
+      if(!narrow)rect(left,832,w-2,1.5,color)
+      const caption=budget?name+' · '+t('권장 ','Rec. ')+fmt.format(budget):name
+      if(narrow){
+        const slot=width/bands.length
+        rect(x+slot*k+2,832,slot-4,1.5,color)
+        txt(x+slot*(k+.5),844,caption,14,650,color,'center',slot-4)
+        txt(x+slot*(k+.5),860,(offset+i+1)+'–'+(offset+j),13,550,color,'center',slot-4)
+      }else{
+        const text=bands.length>1?caption+' · '+(offset+i+1)+'–'+(offset+j):caption
+        txt(left+w/2,849,text,15,600,color,'center',w-3)
       }
-      i = j
     }
   })
 }

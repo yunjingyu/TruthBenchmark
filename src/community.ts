@@ -1,3 +1,5 @@
+import {packOptions,sections,personalRanks,type Scope} from './packScope'
+import type {Hub} from './hub'
 import {performanceRanks} from './community/performance.mjs'
 import './community/performance.css'
 import {invoke} from '@tauri-apps/api/core'
@@ -6,7 +8,7 @@ import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
-import {cleanSettings,PACK,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
+import {cleanSettings,PACK,packLength,packName,sectionIndex,scopeRecords,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
 import {validate,stable,unpack} from './community/check.mjs'
 import {rankings} from './community/rank.mjs'
 import './community/rank.css'
@@ -14,7 +16,7 @@ import './community.css'
 
 const pref='truth:community:1', job='truth:send:', receipt='truth:submitted:'
 type Profile={model:string,server:string,public:Record<string,any>}
-type Preferences={automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
+type Preferences={challenge?:boolean,automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
 const read=(key:string)=>JSON.parse(localStorage.getItem(key)||'null')
 const prefs=():Preferences=>read(pref)??{enabled:false,user:'',answers:false,automatic:true,profiles:[]}
 const keys=(pre:string)=>Object.keys(localStorage).filter(x=>x.startsWith(pre))
@@ -55,8 +57,8 @@ export function pendingCommunityRun(id:string){
 
 export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey=''){
  const c=prefs(),r=line.run
- if(read(receipt+r.id)||!c.enabled||pack.kind!=='truth200'||pack.hash!==PACK||!r.settings||r.archive)return
- if(r.imported||r.settings.start!==0||r.settings.end!==199||!c.user)return
+ if(read(receipt+r.id)||!c.enabled||(pack.hash!==PACK&&!c.challenge)||!packLength(pack.hash)||!r.settings||r.archive)return
+ if(r.imported||r.settings.start!==0||r.settings.end!==packLength(pack.hash)-1||!c.user)return
  const ticket=epoch
  const server=await serverKey(baseURL(url)),override=c.profiles.find(x=>x.model===r.model&&x.server===server)
  const key=job+r.id
@@ -86,7 +88,7 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
  }
  const settings=cleanSettings(r.settings)
  if(settings.execution==='independent')Object.assign(settings,{lanes})
- const header={schema:1,app:version,grader:'truth200/'+version,nonce:crypto.randomUUID(),pack:PACK,mode,profile,settings,answers:c.answers,parent:pendingRecipe&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
+ const header={schema:1,app:version,grader:(pack.hash===PACK?'truth200/':'challenge150/')+version,nonce:crypto.randomUUID(),pack:pack.hash,mode,profile,settings,answers:c.answers,parent:pendingRecipe&&pendingRecipe.header.pack===pack.hash&&stable(pendingRecipe.header.settings)===stable(settings)&&stable(pendingRecipe.header.mode)===stable(mode)?pendingRecipe.issue:null}
  if(ticket!==epoch||!prefs().enabled)return
  localStorage.setItem(key,JSON.stringify({user:c.user,header,server,created:Date.now(),msg:''}))
  if(!navigator.onLine){const j=read(key);localStorage.setItem(key,JSON.stringify({...j,offline:true}));return}
@@ -103,7 +105,7 @@ export function finishCommunity(line:Line){
 async function transmit(id:string){
  if(active.has(id)||!navigator.onLine||!prefs().enabled)return
  let j=read(job+id)
- if(!j?.finished||j.user!==prefs().user||j.header.answers&&!prefs().answers)return
+ if(!j?.finished||(j.header.pack!==PACK&&!prefs().challenge)||j.user!==prefs().user||j.header.answers&&!prefs().answers)return
  active.add(id)
  const stamp=epoch
  try{
@@ -115,7 +117,7 @@ async function transmit(id:string){
  for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
  if(stamp!==epoch)return
  const d=await invoke<Detail>('load_detail',{id,idx:a.idx,rep:a.rep})
- rows.push(await sample(a,d,j.header.answers))
+ rows.push(await sample(a,d,j.header.answers,j.header.pack))
  }
  const data={header:j.header,online:!!j.online,rows,duration:j.finished-j.created}
  await validate(data)
@@ -138,7 +140,7 @@ async function retry(){
  if(!j.finished&&!j.gist&&!j.offline&&Date.now()-j.created<300000)continue
  if(!j.finished&&!active.has(id)){
  const rows=await invoke<Attempt[]>('load_attempts',{id}).catch(()=>[])
- if(rows.length===200*j.header.mode.count&&rows.every(a=>['pass','limit','fail'].includes(a.status))){
+ if(rows.length===packLength(j.header.pack)*j.header.mode.count&&rows.every(a=>['pass','limit','fail'].includes(a.status))){
  localStorage.setItem(k,JSON.stringify({...j,finished:Date.now()}))
  }
  }
@@ -164,7 +166,7 @@ export function publicAttempts({record,run}:PublishedResult):Attempt[]{
   const detail:Detail|null=answer===undefined?null:{text:answer,reasoning:'',points:points?.map(([at,n,len])=>[at,len,0,n])}
   const loop=row.finish==='loop_reasoning'?t('추론 반복 감지','Reasoning loop'):row.finish==='loop_answer'?t('답변 반복 감지','Answer loop'):''
   const regrade=!loop&&answer&&row.status!=='limit'?async()=>{
-   const v=await invoke<{correct:boolean,note:string}>('grade_answer',{idx:row.idx,answer,pack:PACK})
+   const v=await invoke<{correct:boolean,note:string}>('grade_answer',{idx:row.idx,answer,pack:record.header.pack})
    return (v.correct?'✓ ':'✗ ')+v.note
   }:undefined
   return {...row,note:loop,more:row,published:{mode:record.header.mode,detail,regrade}}
@@ -173,21 +175,21 @@ export function publicAttempts({record,run}:PublishedResult):Attempt[]{
 export function useRankingSettings(r:PublishedResult['record']){
  pendingRecipe=r
  modal().close()
- toast(t('다음 Truth 200 새 실행에 적용 · 서버와 모델을 선택하세요.','Applied to the next new Truth 200 setup. Choose your server and model.'))
+ toast(t('다음 동일 문제집 새 실행에 적용 · 서버와 모델을 선택하세요.','Applied to the next run of the same pack. Choose your server and model.'))
 }
-export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>boolean)=>Promise<void>,previous?:HTMLElement,performanceFirst=false){
- dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
+export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],valid:()=>boolean,scope:Scope,lines?:Line[])=>Promise<void>,previous?:HTMLElement,performanceFirst=false){
+ dialog(t('커뮤니티 랭킹','Community rankings'),`<div id="packRankWrap"><div class="packControls"><label>${t('대분류','Pack')} <select id="rankRoot">${packOptions(hub.packs,hub.rootHash)}</select></label><label>${t('중분류','Section')} <select id="rankPart"></select></label><select id="rankSource" aria-label="${t('랭킹 범위','Ranking scope')}"><option value="world">${t('월드 랭킹','World')}</option><option value="local">${t('개인 순위','Personal')}</option></select></div><div id="communityRanks" class="padded"></div></div>`,'rankDialog')
  const head=$('.rankDialog .dialogHead h2')
  head.insertAdjacentHTML('beforebegin','<div class="rkBrand"><i class="mark"><b></b><b></b><b></b></i>Truth Benchmark</div>')
  head.insertAdjacentHTML('afterend','<button class="workspaceSwitch" id="rankSwitch">Truth Performance</button>')
- $('#communityRanks').insertAdjacentHTML('afterend','<div id="communityPerformance" hidden></div>')
+ $('#packRankWrap').insertAdjacentHTML('afterend','<div id="communityPerformance" hidden></div>')
  const perf=$('#communityPerformance'),switcher=$('#rankSwitch')
  const brand=$('.rankDialog .rkBrand')
  let loaded=false
  switcher.onclick=async()=>{
   const show=perf.hidden
   perf.hidden=!show
-  $('#communityRanks').hidden=show
+  $('#packRankWrap').hidden=show
   switcher.textContent=show?'Truth Benchmark':'Truth Performance'
   brand.lastChild!.textContent=show?'Truth Performance':'Truth Benchmark'
   if(show&&!loaded){
@@ -197,10 +199,39 @@ export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>bo
   }
  }
  if(performanceFirst)switcher.click()
- if(previous){$('#communityRanks').replaceWith(previous);return}
- void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
- t,openBoard
- })
+ if(previous){$('#packRankWrap').replaceWith(previous);return}
+ const root=$<HTMLSelectElement>('#rankRoot'),part=$<HTMLSelectElement>('#rankPart'),source=$<HTMLSelectElement>('#rankSource')
+ let current:Scope|undefined
+ function reset(){
+  const host=document.createElement('div')
+  host.id='communityRanks'
+  $('#communityRanks').replaceWith(host)
+  return host
+ }
+ function draw(scope:Scope){
+  current=scope
+  const host=reset(),valid=()=>host.isConnected&&modal().open
+  const {section,indexes}=scope
+  if(source.value==='local'){
+   void personalRanks(host,scope,hub.packs,lines=>void openBoard([],valid,scope,lines).catch(toast)).catch(e=>host.textContent=String(e))
+   return
+  }
+  if(!packLength(scope.root.hash))return
+  const index=sectionIndex(scope.root.hash,indexes[0])
+  void rankings(host,async(resource:string)=>{
+   const data=await invoke<any>('community_read',{resource})
+   return resource==='rankings'?scopeRecords(data,scope.root.hash,section?index:-1):data
+  },{t,section:section?{index}:undefined,openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)})
+ }
+ function change(key=''){
+  current=undefined;reset()
+  source.value=packLength(root.value)?'world':'local'
+  source.disabled=!packLength(root.value)
+  void sections(root,part,key,draw)
+ }
+ source.onchange=()=>{if(current)draw(current)}
+ root.onchange=()=>change()
+ change(root.value===hub.rootHash?hub.sectionKey:'')
 }
 const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-'+k+'" maxlength="160" value="'+esc(v)+'"></label>'
 const blockSelect=(id:string)=>'<label>'+t('주 가중치','Main weights')+'<select id="cs-'+id+'"><option value="">—</option><option value="MoE">MoE experts</option><option value="Dense">Dense FFN</option></select></label>'
@@ -230,8 +261,8 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
  box.ontoggle=async()=>{
   if(!box.open||runs.length)return
   try{
-   runs=(await invoke<Run[]>('list_runs')).filter(r=>r.pack===PACK&&!r.archive&&r.settings)
-   el('run').innerHTML='<option value="">'+t('실행 기록 선택','Choose a saved run')+'</option>'+runs.map((r,i)=>'<option value="'+i+'">'+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')
+   runs=(await invoke<Run[]>('list_runs')).filter(r=>packLength(r.pack)>0&&!r.archive&&r.settings)
+   el('run').innerHTML='<option value="">'+t('실행 기록 선택','Choose a saved run')+'</option>'+runs.map((r,i)=>'<option value="'+i+'">'+packName(r.pack)+' · '+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')
   }catch(e){out.textContent=String(e)}
  }
  el('file').onclick=async()=>{
@@ -254,7 +285,7 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
    const existing=read(receipt+r.id)
    if(existing&&!include)throw Error(t('이미 등록된 기록입니다. 답변 공개를 선택하면 원문만 추가할 수 있습니다.','Already registered. Select answer sharing to add text.'))
    const attempts=await invoke<Attempt[]>('load_attempts',{id:r.id})
-   if(attempts.length!==200*r.mode.count||attempts.some(a=>!['pass','fail','limit'].includes(a.status)))throw Error(t('200문항을 모두 완료한 기록을 선택하세요.','Select a complete Truth 200 run.'))
+   if(attempts.length!==packLength(r.pack)*r.mode.count||attempts.some(a=>!['pass','fail','limit'].includes(a.status)))throw Error(t('문항을 모두 완료한 기록을 선택하세요.','Select a complete run.'))
    const rows:Record<string,any>[]=[],texts:string[]=[]
    for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
     if(ticket!==seq||!box.isConnected)return
@@ -292,10 +323,10 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
     encoded=await compress(report)
    }
    const stats=await validate(report)
-   const attachment=include?await legacyAnswers(report.rows,texts):null
+   const attachment=include?await legacyAnswers(report.rows,texts,r.pack):null
    if(ticket!==seq||!box.isConnected)return
    const h=report.header
-   out.textContent='@'+user+' · Legacy · v'+h.app+' · '+stats.correct+'/200 · '+(stats.tokens??'—')+' tokens\n'+
+   out.textContent='@'+user+' · Legacy · v'+h.app+' · '+stats.correct+'/'+packLength(r.pack)+' · '+(stats.tokens??'—')+' tokens\n'+
     (attachment?t('공개할 최종 답변 ','Final answers to publish ')+attachment.count:t('답변 비공개','No answers'))+'\n'+
     JSON.stringify({profile:h.profile,mode:h.mode,settings:h.settings,flags:stats.flags},null,2)
    if(attachment){
@@ -375,10 +406,10 @@ const legacyName=(r:Run)=>{
  const id=raw.split('/').at(-1)||''
  return /^[\p{L}\p{N} .+_()-]{1,100}$/u.test(id)?id:''
 }
-const ready=(r:Run)=>r.pack===PACK&&!r.archive&&!r.imported&&!!r.settings&&r.mode.kind!=='archive'&&
- (r.settings.start??0)===0&&(r.settings.end??199)===199&&!read(receipt+r.id)&&!read(job+r.id)
+const ready=(r:Run)=>packLength(r.pack)>0&&!r.archive&&!r.imported&&!!r.settings&&r.mode.kind!=='archive'&&
+ (r.settings.start??0)===0&&(r.settings.end??(packLength(r.pack)-1))===packLength(r.pack)-1&&!read(receipt+r.id)&&!read(job+r.id)
 function complete(line:Line){
- return line.items.length===200&&line.items.every(row=>row.length===line.run.mode.count&&
+ return line.items.length===packLength(line.run.pack)&&line.items.every(row=>row.length===line.run.mode.count&&
    Array.from(row).every(a=>a&&['pass','fail','limit'].includes(a.status)))
 }
 const promptAllowed=()=>!prefs().enabled&&!localStorage.getItem(noOffers)
@@ -405,8 +436,9 @@ async function savePreferences(p:Preferences){
  epoch++
  await update(p.enabled)
  localStorage.setItem(pref,JSON.stringify(p))
- if(!p.enabled||before.user!==p.user||before.answers&&!p.answers)
-   for(const k of keys(job))localStorage.removeItem(k)
+ for(const k of keys(job)){
+  if(!p.enabled||before.user!==p.user||before.answers&&!p.answers||(!p.challenge&&read(k)?.header?.pack!==PACK))localStorage.removeItem(k)
+ }
 }
 export function offerAfterRun(lines:Line[]){
  if(!promptAllowed()||modal().open)return
@@ -422,7 +454,7 @@ export async function offerOnRanking(open:()=>void){
   if(modal().open)return
   const available=runs.filter(r=>{
    const c=counts[r.id]
-   return ready(r)&&c&&!c.detached&&c.byQuestion.length===200&&c.byQuestion.every(n=>n===r.mode.count)
+   return ready(r)&&c&&!c.detached&&c.byQuestion.length===packLength(r.pack)&&c.byQuestion.every(n=>n===r.mode.count)
   }).sort((a,b)=>b.created-a.created)
   if(available.length&&available.every(r=>shown.has(r.id))){open();return}
   offer(available,open)
@@ -432,9 +464,9 @@ function offer(runs:Run[],next?:()=>void){
  const has=!!runs.length
  const title=has?t('월드 랭킹에 등록할까요?','Submit to the world rankings?'):t('월드 랭킹에 참여할까요?','Join the world rankings?')
  dialog(title,`<section class="padded stack worldInvite">
- <div class="worldBanner">${icon('Globe2',25)} TRUTH 200 <b>WORLD RANKINGS</b></div>
- ${has?`<select id="worldPick" aria-label="${t('등록할 기록','Run to submit')}">${runs.map((r,i)=>'<option value="'+i+'">'+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')}</select>`:''}
- <p>${has?t('완료한 기록 하나를 선택하세요. GitHub 연결 후 공개할 내용을 확인할 수 있어요.','Choose one finished run. Connect GitHub to review it before publishing.'):t('GitHub를 연결하면 다음 Truth 200부터 결과를 자동 등록할 수 있어요.','Connect GitHub to submit future full Truth 200 runs automatically.')}</p>
+ <div class="worldBanner">${icon('Globe2',25)} TRUTH <b>WORLD RANKINGS</b></div>
+ ${has?`<select id="worldPick" aria-label="${t('등록할 기록','Run to submit')}">${runs.map((r,i)=>'<option value="'+i+'">'+packName(r.pack)+' · '+esc(r.label)+' · '+esc(new Date(r.created).toLocaleString())+'</option>').join('')}</select>`:''}
+ <p>${has?t('완료한 기록 하나를 선택하세요. GitHub 연결 후 공개할 내용을 확인할 수 있어요.','Choose one finished run. Connect GitHub to review it before publishing.'):t('GitHub를 연결하면 다음 전체 실행부터 결과를 자동 등록할 수 있어요.','Connect GitHub to submit future full runs automatically.')}</p>
  <label class="check"><input type="checkbox" id="worldMute">${t('다시 묻지 않기','Don’t ask again')}</label>
  <div class="flow"><button id="worldLater">${next?t('랭킹만 보기','Just view rankings'):t('나중에','Not now')}</button>
  <button class="primary" id="worldGo">${t('확인','Continue')}</button></div></section>`,'small')
@@ -453,12 +485,12 @@ function offer(runs:Run[],next?:()=>void){
 }
 function joinWorld(run?:Run,next?:()=>void){
  dialog(t('월드 랭킹 등록','World rankings'),`<section class="padded stack worldJoin cm">
- <div class="worldBanner">${icon('Globe2',25)} TRUTH 200 <b>WORLD RANKINGS</b></div>
+ <div class="worldBanner">${icon('Globe2',25)} TRUTH <b>WORLD RANKINGS</b></div>
  <button id="worldAuth" class="primary">${t('GitHub 연동하기','Connect GitHub')}</button>
  <small>${cliNote()}</small><strong id="worldStatus" role="status"></strong>
  <div id="worldReady" class="stack" hidden>
  ${run?legacyForm():''}
- <label class="check"><input type="checkbox" id="worldAuto" ${run?'':'checked'}>${t('다음 전체 벤치부터 자동 등록','Automatically submit future full runs')}</label>
+ <label class="check"><input type="checkbox" id="worldAuto" ${run?'':'checked'}>${t('다음 Truth 200 전체 벤치부터 자동 등록','Automatically submit full Truth 200 runs')}</label>
  <small>${scopeNote()}</small>
  <button id="worldLink" ${run?'hidden':''}>${t('월드 랭킹 연동 켜기','Enable world rankings')}</button>
  </div><button id="worldClose">${next?t('랭킹 보기','View rankings'):t('닫기','Close')}</button></section>`,'small')
@@ -472,7 +504,7 @@ function joinWorld(run?:Run,next?:()=>void){
   if(!root.isConnected||!user||!$<HTMLInputElement>('#worldAuto').checked)return
   const p=prefs()
   await savePreferences({...p,enabled:true,user,automatic:true,answers:false})
-  toast(t('다음 전체 벤치부터 자동 등록합니다.','Automatic submission is on for new full runs.'))
+  toast(t('다음 Truth 200 전체 벤치부터 자동 등록합니다.','Automatic submission is on for new full runs.'))
  }
  if(!run)$('#worldAuto').onchange=()=>{$<HTMLButtonElement>('#worldLink').disabled=!$<HTMLInputElement>('#worldAuto').checked}
  $('#worldLink').onclick=async()=>{try{await apply();done()}catch(e){out.textContent=String(e)}}
@@ -487,8 +519,8 @@ function joinWorld(run?:Run,next?:()=>void){
  }
 }
 function scopeNote(){
- return t('새 Truth 200 전체 실행은 시작할 때 GitHub 계정, 모델명·용량·해시, 실행 환경과 설정을 공개하고 완료 시 문항별 측정값과 답변 해시를 등록합니다. 원격 장비 등 확인하지 못한 정보는 생략합니다.',
- 'New full Truth 200 runs publish your GitHub account, model name, size, hashes, hardware and settings at start, then metrics and answer hashes at completion. Unavailable details are omitted.')
+ return t('Truth 200과 별도로 동의한 Challenge 150 전체 실행은 시작할 때 GitHub 계정, 모델명·용량·해시, 실행 환경과 설정을 공개하고 완료 시 문항별 측정값과 답변 해시를 등록합니다. 원격 장비 등 확인하지 못한 정보는 생략합니다.',
+ 'Full Truth 200 runs and opted-in Challenge 150 runs publish your GitHub account, model name, size, hashes, hardware and settings at start, then metrics and answer hashes at completion. Unavailable details are omitted.')
 }
 
 export function communitySettings(records:Run[]){
@@ -500,6 +532,7 @@ export function communitySettings(records:Run[]){
  '<small>'+cliNote()+'</small><div id="cs-login" role="status"></div>'+
  '<label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('월드 랭킹 연동 · 결과 자동 등록','World rankings · auto-submit results')+'</label>'+
  '<div id="cs-sharing" class="stack"><small>'+scopeNote()+'</small>'+
+ '<label class="check"><input type="checkbox" id="cs-challenge" '+(p.challenge?'checked':'')+'>'+t('Truth Challenge 150 전체 실행도 자동 등록','Also submit full Truth Challenge 150 runs')+'</label>'+
  '<label class="check"><input type="checkbox" id="cs-answer" '+(p.answers?'checked':'')+'>'+t('최종 답변과 재생 시점도 공개 · 추론 및 GPQA 답변 제외','Also publish answers and replay points · excludes reasoning and GPQA answers')+'</label>'+
  '<details><summary>'+t('자동 감지 및 공개 정보 설정','Detection and public profile overrides')+'</summary><div class="stack">'+
  '<label class="check"><input id="cs-auto" type="checkbox" '+((p.automatic??!p.enabled)?'checked':'')+'>'+t('공개 프로필이 없는 모델도 자동 감지 · 끄면 아래 프로필만 등록','Auto-detect unlisted models · turn off for listed profiles only')+'</label>'+
@@ -576,7 +609,7 @@ export function communitySettings(records:Run[]){
  }
  input('save').onclick=async()=>{
  try{
- p.enabled=enabled.checked;p.answers=p.enabled&&input('answer').checked;p.automatic=input('auto').checked
+ p.enabled=enabled.checked;p.challenge=p.enabled&&input('challenge').checked;p.answers=p.enabled&&input('answer').checked;p.automatic=input('auto').checked
  if(p.enabled&&!p.user)await connect()
  if(!enabled.isConnected||!modal().open)return
  if(p.enabled&&!p.automatic&&!p.profiles.length)throw Error(t('자동 감지를 켜거나 공개 프로필을 등록하세요.','Enable detection or add a public profile.'))

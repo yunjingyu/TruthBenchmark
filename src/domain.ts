@@ -5,11 +5,12 @@ export type Mode={kind:'quick'|'standard'|'custom'|'archive',count:number,need:n
 export type Settings={lanes?:number,execution?:'serial'|'parallel'|'independent',concurrency?:number,start?:number,end?:number,max_tokens:number,temperature:number,top_p:number,seed:number,extra?:Record<string,unknown>}
 export type Run={app?:string,id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,imported?:boolean,settings?:Settings,endpoint?:string}
 export type PublishedAttempt={mode:Mode,detail:Detail|null,regrade?:()=>Promise<string>}
-export type Attempt={aggregate?:boolean,published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
+export type Attempt={rankingMode?:Mode,originalIndex?:number,aggregate?:boolean,published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
 export type Detail={text:string,reasoning:string,points?:[number,number,number,(number|null)?][]}
-export type Question={custom?:boolean,id:string,ko:string,en:string,category:string,source:string,source_id:string,prompt:string,seeds:number[],difficulty?:string,platform?:string,domain?:string,grader:string}
-export type PackInfo={hash:string,name:string,kind:'truth200'|'custom',count:number,active:boolean}
-export type Pack={hash:string,name:string,kind:PackInfo['kind'],items:Question[]}
+export type Question={original_index?:number,recommended_tokens?:number,custom?:boolean,id:string,ko:string,en:string,category:string,source:string,source_id:string,prompt:string,seeds:number[],difficulty?:string,platform?:string,domain?:string,grader:string}
+export type PackInfo={parent?:string,section?:string,hash:string,name:string,kind:'truth200'|'custom',count:number,active:boolean}
+export type PackPolicy={recommended_tokens:number,multiplier:number,time_limit_seconds:number|null,reasoning_effort:string|null,final_letter:boolean}
+export type Pack={policy?:PackPolicy|null,hash:string,name:string,kind:PackInfo['kind'],items:Question[]}
 export type Line={readOnly?:boolean,concurrency?:number,run:Run,items:Attempt[][],current?:number,live?:boolean,error?:string}
 export type View=RaceData['results'][number][number]
 export const palette=['#b6e775','#62ccff','#37e0b2','#c4a1ff','#ffbd73','#ff8ab0','#94baff','#eeeb99']
@@ -28,6 +29,7 @@ export function score(row:Attempt[],m:Mode):View{
   return {status:row[0].status,tokens:row[0].tokens}
  const published=row[0]?.published
  if(published)m=published.mode
+ else if(row[0]?.rankingMode)m=row[0].rankingMode
  const a=row.slice(0,m.count).filter(Boolean),done=a.filter(counted),working=a.some(x=>x.status==='running')
  const n=m.kind==='archive'?row.length:m.count
  const samples=a.filter(x=>counted(x)||x.status==='running').map(x=>x.status==='running'?liveView(x):x)
@@ -40,7 +42,14 @@ export const results=(l:Line,m:Mode)=>l.items.map(r=>score(r,m))
 export const doneCount=(l:Line,m:Mode)=>results(l,m).filter(v=>['pass','fail','limit'].includes(v.status)).length
 export const modeName=(m:Mode)=>m.kind==='archive'?'Original':m.kind==='custom'?'Custom '+m.need+'/'+m.count:m.kind==='quick'?'Quick':'Standard'
 export const number=(n?:number|null,digits=0)=>n==null||!Number.isFinite(n)?'—':n.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits})
+export function questionLevel(x:Question){
+ if(x.difficulty)return x.difficulty.toUpperCase()
+ const n=x.recommended_tokens
+ return !n?'':n<=512?'FAST':n<=1024?'STANDARD':'EXTENDED'
+}
 export const langSource=(x:Question,idx:number,ko:boolean)=>{
+ idx=x.original_index??idx
+ if(x.custom&&['SuperGPQA','BFCL v3','MuSR','google/IFEval'].includes(x.source))return [x.source,'#'+(idx+1),questionLevel(x),x.recommended_tokens?(ko?'권장 ':'Recommended ')+x.recommended_tokens.toLocaleString('en-US'):null].filter(Boolean).join(' · ')
  if(x.custom)return [x.category,x.source, x.source_id||'#'+(idx+1)].filter(Boolean).join('  ·  ')
  if(x.category==='math')return 'AIME '+x.id.slice(9,13)+'   /   #'+x.id.split('-').pop()
  if(x.category==='code')return 'LiveCodeBench   /   '+(x.difficulty||'').toUpperCase()+'   /   '+(x.platform==='atcoder'?'AtCoder '+String(x.source_id).replace('_',' ').toUpperCase():'LeetCode '+x.source_id)

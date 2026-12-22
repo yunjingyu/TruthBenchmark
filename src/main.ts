@@ -1,3 +1,5 @@
+import {subset,projectAttempts,type Scope} from './packScope'
+import type {Line} from './domain'
 import {guide} from './guide'
 import {setPerformanceRanking,openPerformance,perfBusy} from './performance'
 import {scheduleLabel,boardLabels,displayModelName} from './community/rank.mjs'
@@ -20,27 +22,26 @@ let pack:Pack,board:Board,session:Session,records:Run[]=[],hub:Hub
 const list=async()=>{records=await invoke<Run[]>('list_runs');return records}
 const selected=()=>board.lines.map(x=>x.run.id)
 let ranking:{local:Board,entries:PublishedResult[],list:HTMLElement,scroll:number,lang:boolean}|undefined
-async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean){
- if(!entries.length||ranking||board.running||exportJob)return
- const hash=entries[0].record.header.pack
- const questions=hub.pack.hash===hash?hub.pack:await invoke<Pack>('get_pack',{hash})
- if(!valid())return
- if(questions.hash!==hash||questions.items.length!==200)throw Error(t('Truth 200 문제집을 확인하세요.','Check the Truth 200 question pack.'))
+async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean,scope:Scope,personal?:Line[]){
+ if(!valid()||(!entries.length&&!personal)||ranking||board.running||exportJob)return
+ const hash=scope.root.hash
+ const questions=subset(scope)
+ if(entries.some(e=>e.record.header.pack!==hash))throw Error(t('선택한 문제집을 확인하세요.','Check the selected question pack.'))
  const names:string[]=boardLabels(entries.map(e=>e.record.header.profile))
- const lines=entries.map((entry,i)=>{
+ const lines=personal??entries.map((entry,i)=>{
   const {issue,header:h}=entry.record
   const label=names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' #'+issue:'')
-  return group({id:'community-'+issue,label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},publicAttempts(entry),200)
+  return group({id:'community-'+issue,label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},projectAttempts(publicAttempts(entry),scope.indexes),scope.indexes.length)
  })
- const list=$('#communityRanks')
+ const list=$('#packRankWrap')
  ranking={local:board,entries,list,scroll:list.scrollTop,lang:ko}
  const mode=lines.map(l=>l.run.mode).reduce((a,b)=>a.count>=b.count?a:b)
- board=new Board(questions,lines,mode);pack=questions;board.pos=200
+ board=new Board(questions,lines,mode);pack=questions;board.pos=questions.items.length
  modal().close();list.remove()
  try{mount()}catch(error){await home();toast(String(error))}
 }
 function rankInfo(i:number){
- if(!ranking)return ''
+ if(!ranking||!ranking.entries.length)return ''
  const {user,issue,header:{profile:p,app}}=ranking.entries[i].record
  const bytes=p.file?.bytes??p.sizeBytes
  const description=['@'+user,'#'+issue,'v'+app,p.engine,p.hardware?.gpu,bytes?(bytes/1e9).toFixed(2)+' GB':''].filter(Boolean).join(' · ')
@@ -106,7 +107,7 @@ async function home(){
  if(ranking){
   const {local,list:previous,scroll,lang}=ranking
   board.dispose();board=local;pack=local.pack;ranking=undefined
-  hub.show();communityRanks(openRankingBoard,lang===ko?previous:undefined)
+  hub.show();communityRanks(hub,openRankingBoard,lang===ko?previous:undefined)
   if(lang===ko)previous.scrollTop=scroll
   return
  }
@@ -116,7 +117,7 @@ function mount(){
  language(ko)
  const open=board.lines.length>0
  $('#app').innerHTML=`<header><button class="bare" id="home" ${board.running||exportJob?'disabled':''}>${icon('ArrowLeft',16)} ${ranking?t('랭킹','Rankings'):t('프로젝트','Projects')}</button>
- <div class="sep"></div><button id="main" class="bare active backHome">${mark}<span class="clip">${esc(ranking?t('커뮤니티 벤치','Community benchmark'):hub.current?.name||'Truth Benchmark')}</span></button>
+ <div class="sep"></div><button id="main" class="bare active backHome">${mark}<span class="clip">${esc(ranking?pack.name:hub.current?.name||'Truth Benchmark')}</span></button>
  <button id="pfOpen" class="bare" style="color:#37e0b2" ${ranking?'hidden':''}>${icon('Activity',16)} Truth Performance</button>
  <button id="library"  class="bare">${icon('Library')}${t('실행 기록','Library')}</button>
  <div class="tools"><button id="lang" class="bare">${icon('Globe2',16)}${ko?'EN':'한국어'}</button><div class="sep"></div>
@@ -164,8 +165,8 @@ function mount(){
 function packAreas(p:Pack){
  const areas=new Map<string,number>()
  for(const q of p.items)areas.set(q.category,(areas.get(q.category)||0)+1)
- const labels:Record<string,string>={math:t('수학','Math'),code:t('코딩','Coding'),reason:t('과학 추론','Science'),ifeval:t('지시 이행','Instructions')}
- return [...areas].map(([cat,n])=>'<div>'+esc(p.kind==='truth200'?labels[cat]||cat:cat)+'<small>'+n+t('문항',' questions')+'</small></div>').join('')
+ const labels:Record<string,string>={math:t('수학','Math'),code:t('코딩','Coding'),reason:t('과학 추론','Science'),tools:t('툴 호출','Tool calls'),situation:t('상황 추론','Situations'),ifeval:t('지시 이행','Instructions')}
+ return [...areas].map(([cat,n])=>'<div>'+esc(Object.hasOwn(labels,cat)?labels[cat]:cat)+'<small>'+n+t('문항',' questions')+'</small></div>').join('')
 }
 async function init(){
  pack=await prepareLibrary()
@@ -174,8 +175,12 @@ async function init(){
  hub=new Hub(pack,()=>records,openRecords,()=>perfBusy()||board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
  hub.onPerf=()=>{if(!exportJob)openPerformance(session,true)}
- setPerformanceRanking(()=>communityRanks(openRankingBoard,undefined,true))
- hub.onRanks=()=>offerOnRanking(()=>communityRanks(openRankingBoard))
+ setPerformanceRanking(()=>communityRanks(hub,openRankingBoard,undefined,true))
+ hub.onRanks=()=>{
+  const open=()=>communityRanks(hub,openRankingBoard)
+  if(hub.packs.some(x=>x.hash===hub.rootHash&&(x.kind==='truth200'||x.name==='Truth Challenge 150'))&&!hub.sectionKey)void offerOnRanking(open)
+  else open()
+ }
  board.onStop=(line,idx)=>session.stop(line,idx)
  board.onDrain=()=>session.setDrain()
  board.onLink=line=>setup(session,true,line)

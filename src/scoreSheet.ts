@@ -7,6 +7,7 @@ import './scoreSheet.css'
 const finished=(v:View)=>['pass','fail','limit'].includes(v.status)&&v.tokens!=null&&Number.isFinite(v.tokens)
 const signed=(n:number)=>(n>0?'+':n<0?'−':'')+fmt(Math.abs(n))
 
+import {questionLevel} from './domain'
 export class ScoreSheet{
  private tab:string|null=null
  private ref=0
@@ -51,18 +52,18 @@ export class ScoreSheet{
  }
  private build(){
   const b=this.board,el=this.sheet,models=b.data().models
-  const names:Record<string,string>={math:t('수학','Math'),code:t('코딩','Coding'),reason:t('과학 추론','Science'),ifeval:t('지시 이행','Instruction following')}
+  const names:Record<string,string>={math:t('수학','Math'),code:t('코딩','Coding'),reason:t('과학 추론','Science'),tools:t('툴 호출','Tool calls'),situation:t('상황 추론','Situations'),ifeval:t('지시 이행','Instruction following')}
   const categories=[null,...new Set(b.pack.items.map(q=>q.category))]
   const columns=b.pack.items.flatMap((q,i)=>this.tab===null||q.category===this.tab?[i]:[])
   const comparing=models.length>1
   const tabs=categories.map((c,i)=>'<button data-tab="'+i+'" aria-pressed="'+(this.tab===c)+'">'+(c===null?t('전체 ','All ')+b.size:esc(Object.hasOwn(names,c)?names[c]:c))+'</button>').join('')
   const labels=models.map(m=>'<strong style="color:'+m.color+'" title="'+esc(m.name)+'">'+esc(m.name)+'</strong>').join('')
-  el.innerHTML=`<div class="ssHead"><b>${b.size+t('문항 채점표',' questions')}</b><div class="ssTabs">${tabs}</div><button class="ssClose">${icon('ChevronUp',15)}${t('접기','Collapse')}</button></div>
+  el.innerHTML=`<div class="ssHead"><b>${b.size+t('문항 채점표',' questions')}</b><div class="ssTabs">${tabs}</div><button class="ssClose" type="button" aria-keyshortcuts="Escape" title="Esc">${icon('ChevronUp',18)}${t('채점표 접기','Collapse')}</button></div>
    <div class="ssLegend">${comparing?'<span class="less">＋ '+t('적게 사용','Fewer')+'</span><span class="more">− '+t('많이 사용','More')+'</span>':t('생성 토큰','Generated tokens')}
    ${models.length>2?'<label>'+t('기준 ','Reference ')+'<select>'+models.map((m,i)=>'<option value="'+i+'" '+(i===this.ref?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select></label>':''}
    <span class="grow"></span>${['pass','fail','limit'].map(s=>'<span><i class="'+s+'"></i>'+verdict(s)+'</span>').join('')}</div>
    <div class="ssScroll"><div class="ssNames"><small>${t('문항','Question')}</small>${labels}</div>
-   ${columns.map(i=>'<button class="ssQuestion" data-q="'+i+'" aria-label="'+esc('#'+(i+1)+' '+(ko?b.pack.items[i].ko:b.pack.items[i].en))+'"><small>'+(i+1)+'</small>'+models.map((_,m)=>'<span data-m="'+m+'"><b></b><i></i></span>').join('')+'</button>').join('')}</div>
+   ${columns.map(i=>'<button class="ssQuestion" data-q="'+i+'" aria-label="'+esc('#'+(i+1)+' '+(ko?b.pack.items[i].ko:b.pack.items[i].en))+'"><small>'+(i+1)+(questionLevel(b.pack.items[i])?' <em>'+esc(questionLevel(b.pack.items[i]))+'</em>':'')+'</small>'+models.map((_,m)=>'<span data-m="'+m+'"><b></b><i></i></span>').join('')+'</button>').join('')}</div>
    <div class="ssInfo"><div class="grow"></div><button class="ssAnswers">${icon('Layers',15)}${t('답변 비교','Compare answers')}</button></div>`
   el.style.setProperty('--ssRows',String(models.length))
   const scroll=el.querySelector<HTMLElement>('.ssScroll')!

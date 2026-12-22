@@ -24,6 +24,7 @@ pub struct Config {
     pub key: String,
     pub model: String,
     pub max_tokens: u32,
+    pub recommended_tokens: Option<u32>,
     pub temperature: f64,
     pub top_p: f64,
     #[serde(default)]
@@ -185,7 +186,7 @@ async fn checked(mut resp: Response) -> Result<Response, String> {
 }
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
-pub async fn models(url: String, key: String) -> Result<Vec<String>, String> {
+pub async fn models(url: String, key: String, details: Option<bool>) -> Result<Value, String> {
     let req = auth(client()?.get(endpoint(&url, "models")?), &key);
     let resp = req
         .timeout(Duration::from_secs(30))
@@ -203,21 +204,21 @@ pub async fn models(url: String, key: String) -> Result<Vec<String>, String> {
         .unwrap_or(&data)
         .as_array()
         .ok_or("서버가 모델 목록을 제공하지 않습니다.")?;
-    let mut ids: Vec<_> = items
-        .iter()
-        .filter_map(|x| {
-            x.get("id")
-                .or_else(|| x.get("model"))
-                .or_else(|| x.get("name"))
-                .unwrap_or(x)
-                .as_str()
-        })
-        .filter(|x| !x.trim().is_empty())
-        .map(String::from)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
+    let mut models = std::collections::BTreeMap::new();
+    for item in items {
+        let Some(id)=item.get("id").or_else(||item.get("model")).or_else(||item.get("name"))
+            .unwrap_or(item).as_str().filter(|id|!id.trim().is_empty()) else {continue};
+        let reasoning=&item["reasoning"];
+        let efforts=reasoning.get("supported_efforts").or_else(||item.get("supported_reasoning_efforts"))
+            .or_else(||item.pointer("/capabilities/reasoning/supported_efforts"))
+            .and_then(Value::as_array).map(|a|a.iter().filter_map(Value::as_str)
+                .filter(|v|!v.trim().is_empty()&&v.len()<=64&&*v!="@").collect::<Vec<_>>());
+        let default=reasoning.get("default_effort").or_else(||item.get("default_reasoning_effort"))
+            .or_else(||item.pointer("/capabilities/reasoning/default_effort")).and_then(Value::as_str);
+        models.insert(id,json!({"id":id,"efforts":efforts,"default":default}));
+    }
+    if details==Some(true){Ok(json!(models.into_values().collect::<Vec<_>>()))}
+    else{Ok(json!(models.into_keys().collect::<Vec<_>>()))}
 }
 
 #[derive(Default)]
@@ -340,9 +341,15 @@ fn payload(config: &Config, prompt: String, seed: u32) -> Result<(Value, Duratio
             .ok_or("timeout_sec에는 초 단위의 양의 정수를 지정하세요.")?,
     };
     let mut messages = Vec::new();
-    if let Some(system) = body.remove("system") {
-        let system = system.as_str().ok_or("system에는 문자열이 필요합니다.")?;
-        messages.push(json!({"role":"system","content":system}));
+    let mut system=body.remove("system").map(|s|s.as_str().map(str::to_owned)
+        .ok_or("system에는 문자열이 필요합니다.")).transpose()?;
+    if let Some(n)=config.recommended_tokens {
+        let text=system.get_or_insert_with(String::new);
+        if !text.is_empty(){text.push_str("\n\n");}
+        text.push_str(&format!("The target budget for this question is {} generated tokens (2 times the recommended {} tokens), including reasoning and the final answer. Aim to finish within this budget. Follow the requested answer format without mentioning the budget.",u64::from(n)*2,n));
+    }
+    if let Some(text)=system {
+        messages.push(json!({"role":"system","content":text}));
     }
     messages.push(json!({"role":"user","content":prompt}));
     body.insert("messages".into(), Value::Array(messages));
@@ -1063,6 +1070,7 @@ async fn read_completion(
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn generate(
+    time_limit:Option<u32>,
     config: Config,
     prompt: String,
     seed: u32,
@@ -1072,12 +1080,33 @@ pub async fn generate(
     tokio::select! {
         biased;
         _ = cancelled => Err("cancelled".into()),
-        result = run(config,prompt,seed,stream) => result,
+        result = async {
+            let request=run(config,prompt,seed,stream);
+            match time_limit {
+                Some(sec)=>timeout(Duration::from_secs(sec.into()),request).await.map_err(|_|"pack_deadline".to_string())?,
+                None=>request.await,
+            }
+        } => result,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn question_budget_is_a_target_not_a_cap(){
+        for n in [512,1024,2048] {
+            let mut cfg:Config=serde_json::from_value(json!({"id":"q","model":"m","url":"http://localhost:1000","max_tokens":4*n,"temperature":0.0,"top_p":1.0,"extra":{"system":"original"}})).unwrap();
+            let (plain,_)=payload(&cfg,"QUESTION".into(),7).unwrap();
+            assert_eq!(plain["messages"][0]["content"],"original");
+            cfg.recommended_tokens=Some(n);
+            let (request,_)=payload(&cfg,"QUESTION".into(),7).unwrap();
+            assert!(request["messages"][0]["content"].as_str().unwrap().starts_with(&format!("original\n\nThe target budget for this question is {} generated tokens",n*2)));
+            assert_eq!(request["messages"][1]["content"],"QUESTION");
+            assert_eq!(request["max_tokens"],4*n);
+            assert!(request.get("recommended_tokens").is_none());
+        }
+    }
+
     #[test]
     fn repeated_streams_are_separate_failures() {
         for (field, reason) in [("reasoning_content","loop_reasoning"), ("content","loop_answer")] {

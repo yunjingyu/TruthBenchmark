@@ -120,7 +120,7 @@ pub async fn community_github(action: String, payload: Value) -> R {
  match action.as_str(){
  "begin" if data.len()<8192=>{
  let header:Value=serde_json::from_str(data).map_err(|_|"Invalid header")?;
- if header["pack"]!="12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02"||header["schema"]!=1{return Err("Invalid pack".into())}
+ if (header["pack"]!="12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02" && header["pack"]!="7c343042df46c8a3bf79f0305a3ffd1ccaa75a530ea4440d971ec0310e177899")||header["schema"]!=1{return Err("Invalid pack".into())}
  let r=gh("POST","gists",json!({"public":true,"description":"Truth Benchmark · session","files":{"start.json":{"content":data}}}))?;
  Ok(json!({"gist":r["id"],"user":r["owner"]["login"]}))
  },
@@ -136,7 +136,7 @@ pub async fn community_github(action: String, payload: Value) -> R {
     let gist=gh("GET",&format!("gists/{id}"),Value::Null)?;
     let header:Value=serde_json::from_str(gist["files"]["start.json"]["content"].as_str().ok_or("Missing header")?).map_err(|e| e.to_string())?;
     if gist["public"]!=true || gist["owner"]["id"]!=me["id"] || header["legacy"]!=true ||
-        header["pack"]!="12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02" {return Err("Not an owned legacy submission".into())}
+        (header["pack"]!="12993ba9c675d81cc15a88d91929643b6ba5aabfd8d36a09722a7da14ba95c02" && header["pack"]!="7c343042df46c8a3bf79f0305a3ffd1ccaa75a530ea4440d971ec0310e177899") {return Err("Not an owned legacy submission".into())}
     let files=answer_files(extra)?;
     if !ENABLED.load(Ordering::SeqCst){return Err("Upload paused".into())}
     // A retry after a failed issue edit may reuse the identical attachment.

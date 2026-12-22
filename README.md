@@ -32,6 +32,14 @@
 
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
+
+## 1.5.1 · Truth Challenge 150
+
+Choose a pack and section in Projects or Rankings. Challenge includes 40 tool calls, 40 situational reasoning tasks, 40 instruction-following tasks and 30 coding questions. The prompt targets twice the recommended token budget. The enforced cap is four times the recommendation, with no per-question deadline.
+
+World rankings show section scores from full runs. Section-only runs stay local. Enable automatic Challenge publishing separately in ranking settings. Expand a Truth Performance model to compare quantizations, GPUs and engines. See [dataset credits](NOTICE.txt).
+
+
 ## [World Benchmark Rankings](https://yunjingyu.github.io/TruthBenchmark-Results/)
 
 Search community results by model or quantization and rank them by accuracy, speed, token use or size. This replay follows two Mistral 5 Nano builds through 200 questions, then switches to decode speed.

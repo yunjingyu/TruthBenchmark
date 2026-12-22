@@ -76,7 +76,7 @@ export function compareAnswers(board:Board,external?:External,allQuestions=false
   }
   if(detail){show(detail);return}
   cell.querySelector<HTMLElement>('.written')!.textContent=t('불러오는 중…','Loading…')
-  invoke<Detail|null>('load_detail',{id:line.run.id,idx,rep:a.rep}).then(show).catch(e=>{
+  invoke<Detail|null>('load_detail',{id:line.run.id,idx:a.originalIndex??idx,rep:a.rep}).then(show).catch(e=>{
    if(cell.isConnected&&versions.get(m)===serial)cell.querySelector<HTMLElement>('.written')!.textContent=String(e)
   })
  }

@@ -8,6 +8,11 @@ import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, resumeCount
 import {$,dialog,esc,icon,modal,modeHelp,modeSelect,t,toast,verdict} from './ui'
 import {bindLocalApi,localApiPicker,baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
 
+import type {PackPolicy} from './domain'
+const cap=(r:PackPolicy,tokens=r.recommended_tokens)=>tokens*r.multiplier
+export function packSettings(r:PackPolicy):Settings{
+ return {max_tokens:cap(r),seed:1000,temperature:0,top_p:1,extra:{}}
+}
 type Execution=NonNullable<Settings['execution']>
 interface Connection {url:string,key:string,model:string,label:string,run?:Line,reconnect?:boolean,profileId?:string,execution:Execution,concurrency:number,start:number,end:number,seed:number,settings:Settings}
 interface Job {connection:Connection;line:Line;idx?:number;id?:string;stop?:boolean;wake?:()=>void;state?:string}
@@ -83,6 +88,11 @@ export class Session{
  async launch(conns:Connection[],mode:Mode,keep:Line[]){
   if(!conns.length||this.jobs.length||this.starting)throw Error('No free endpoint')
   const b=this.board
+  const policy=b.pack.policy
+  if(policy)for(const c of conns){
+   const s=c.run?.run.settings??c.settings
+   if(s.max_tokens!==cap(policy)||s.extra?.max_completion_tokens!==undefined)throw Error(b.pack.name+' · '+cap(policy)+' tokens')
+  }
   if(conns.some(c=>c.run)){
    const projects=await invoke<{id:string,ids:string[],pack:string}[]>('list_projects')
    for(const c of conns)if(c.run){
@@ -122,7 +132,7 @@ export class Session{
   this.starting=true
   try{
    await Promise.all(queues.map(({line,connection:c})=>beginCommunity(b.pack,line,c.url,!!c.run,mode,line.run.settings?.lanes||1,c.key)))
-   if(!conns[0].run&&b.pack.kind==='truth200')consumeRecipe()
+   if(!conns[0].run&&pendingRecipe?.header.pack===b.pack.hash)consumeRecipe()
   }catch(e){toast(e)}finally{this.starting=false}
   b.drain=false
   this.jobs=queues.flatMap(q=>q.workers)
@@ -149,7 +159,9 @@ export class Session{
   }
  }
  async request(j:Job,a:Attempt,d:Detail){
-  const {connection:c,line:l}=j,settings=l.run.settings!,prompt=this.board.pack.items[a.idx].prompt
+  const {connection:c,line:l}=j,settings=l.run.settings!,question=this.board.pack.items[a.idx],prompt=question.prompt
+  const policy=this.board.pack.policy
+  const recommended_tokens=policy?(question.recommended_tokens??policy.recommended_tokens):undefined
   // Keep one logical request and seed across transport retries. The server
   // decides whether to honour Idempotency-Key. Never replay scoring or storage.
   const retry_key=c.reconnect?crypto.randomUUID():undefined
@@ -191,13 +203,14 @@ export class Session{
     this.update(recovered)
    }
    try{
-    const result=await invoke<Attempt&Detail>('generate',{config:{...settings,id,url:c.url,key:c.key,model:c.model,retry_key,extra:settings.extra||{}},seed:a.seed,prompt,stream})
+    const result=await invoke<Attempt&Detail>('generate',{timeLimit:policy?.time_limit_seconds??null,config:{...settings,recommended_tokens,max_tokens:policy?cap(policy,recommended_tokens):settings.max_tokens,id,url:c.url,key:c.key,model:c.model,retry_key,extra:settings.extra||{}},seed:a.seed,prompt,stream})
     j.state=undefined;a.note=''
     return result
    }catch(e){
     if(j.stop)throw 'cancelled'
     const msg=String(e)
-    if(!msg.startsWith(connectionError))throw e
+    if(msg==='pack_deadline')return {...a,text:d.text,reasoning:d.reasoning,finish:'pack_deadline'}
+    if(this.board.pack.policy?.time_limit_seconds||!msg.startsWith(connectionError))throw e
     if(this.board.drain){j.stop=true;throw 'cancelled'}
     if(!c.reconnect||l.error)throw msg.slice(connectionError.length)
    }finally{endObservation(a);j.id=undefined}
@@ -239,12 +252,14 @@ export class Session{
      // Keep the visible slot provisional until the complete, graded row has
      // committed. Neither errors nor a partial answer are a scored attempt.
      const final:Attempt={...a}
-     if(a.finish==='loop_reasoning'||a.finish==='loop_answer'){
+     if(a.finish==='pack_deadline'){final.status='fail';final.note='문항 시간 초과';final.note_en='Time limit exceeded'}
+     else if(a.finish==='loop_reasoning'||a.finish==='loop_answer'){
       final.status='fail'
       final.note=a.finish==='loop_reasoning'?'추론 반복 감지 · 생성 중단':'답변 반복 감지 · 생성 중단'
       final.note_en=a.finish==='loop_reasoning'?'Reasoning loop · generation stopped':'Answer loop · generation stopped'
      }
-     else if(a.finish==='length'||a.finish==='max_tokens'){
+     else if((b.pack.policy&&(a.tokens??0)>cap(b.pack.policy,b.pack.items[idx].recommended_tokens))||a.finish==='length'||a.finish==='max_tokens'){
+      if(b.pack.policy&&(a.tokens??0)>cap(b.pack.policy,b.pack.items[idx].recommended_tokens))final.finish='pack_tokens'
       final.status='limit';final.note=t('생성 토큰 한도에 도달했습니다.','Generation reached the token limit.')
      }
      else if(!a.finish||!['eos','stop','done'].includes(a.finish)){throw Error('finish_reason: '+a.finish)}
@@ -281,6 +296,7 @@ export class Session{
 }
 const field=(name:string,caption:string,value:number|undefined,attrs='')=>`<label>${caption}<input type="number" name="${name}" value="${value??''}" required ${attrs}></label>`
 const defaults:Settings={max_tokens:32768,temperature:1,top_p:.95,seed:1000}
+type ModelInfo={id:string,efforts:string[]|null,default:string|null}
 const effortOptions=['none','minimal','low','medium','high','xhigh']
 type Options=Record<string,unknown>
 const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArray(x)
@@ -288,7 +304,7 @@ const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArra
 // One server owns its sampling and reasoning settings. Extra JSON and the
 // dedicated controls edit the same wire fields, never two competing overlays.
 import {tokenShortcuts} from './tokenLimit'
-function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync:()=>void,preset?:Settings){
+function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync:()=>void,preset?:Settings,policy?:PackPolicy|null,limits:number[]=[]){
  const server=t('서버 기본','Server default')
  const numberField=(key:string,label:string,attrs:string)=>`<label>${label}<input class="${key}" type="number" ${attrs}></label>`
  host.innerHTML=`
@@ -326,29 +342,37 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
   return x
  }
  const presets=tokenShortcuts(input('maxTokens'))
- if(!original)raw.parentElement!.before(presets)
+ if(!original&&!policy)raw.parentElement!.before(presets)
  const show=(x:Options)=>{
   const limit=input('maxTokens'),baseSeed=input('sampleSeed')
   if(!limit.readOnly)limit.dataset.base=limit.value
   if(typeof x.max_completion_tokens==='number')limit.value=String(x.max_completion_tokens)
   else if(limit.readOnly)limit.value=limit.dataset.base!
-  limit.readOnly='max_completion_tokens' in x
+  limit.readOnly=!!policy||'max_completion_tokens' in x
+  if(policy){
+   limit.value=String(cap(policy))
+   if(limits.length>1){
+    limit.type='text'
+    limit.value=limits.map(n=>n.toLocaleString('en-US')).join(' / ')
+   }
+  }
   presets.style.display=limit.readOnly?'none':'flex'
-  limit.parentElement!.firstChild!.textContent=limit.readOnly?'Max tokens · JSON':'Max tokens'
+  limit.parentElement!.firstChild!.textContent=policy?'Max tokens · '+(limits.length>1?t('문항별','Per item'):policy.recommended_tokens+' × '+policy.multiplier)+' · '+(policy.time_limit_seconds?policy.time_limit_seconds+'s':t('시간 제한 없음','No deadline')):limit.readOnly?'Max tokens · JSON':'Max tokens'
   baseSeed.readOnly=x.seed===null||x.seed===false
   const seed=baseSeed.readOnly?t('시드 생략','No seed'):'Seed '+baseSeed.value
   baseSeed.parentElement!.firstChild!.textContent=baseSeed.readOnly?seed:'Seed'
   panel.querySelector('span')!.textContent=['T '+input('temp').value,'Top P '+input('topP').value,
    ...('top_k' in x?['Top K '+x.top_k]:[]),...('min_p' in x?['Min P '+x.min_p]:[]),
-   (limit.readOnly?'max_completion_tokens ':'')+limit.value+' tokens',seed].join(' · ')
+   (!policy&&limit.readOnly?'max_completion_tokens ':'')+limit.value+' tokens',seed].join(' · ')
  }
  const selectEffort=()=>{
   input('directEffort').hidden=effort.value!=='@'
   custom.required=effort.value==='@'
  }
+ let supported=effortOptions
  const reflect=(x:Options)=>{
   const v=x.reasoning_effort
-  effort.value=typeof v==='string'?(effortOptions.includes(v)?v:'@'):''
+  effort.value=typeof v==='string'?(supported.includes(v)?v:'@'):''
   custom.value=effort.value==='@'?String(v):''
   selectEffort()
   const flag=isObject(x.chat_template_kwargs)?x.chat_template_kwargs.enable_thinking:undefined
@@ -366,10 +390,17 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
  }
  fill(original??preset??defaults)
  if(original)return ()=>original
+ host.addEventListener('modelInfo',event=>{
+  const info=(event as CustomEvent<ModelInfo|undefined>).detail
+  supported=info?.efforts?[...new Set(info.efforts)]:effortOptions
+  effort.replaceChildren(new Option(server+(info?.default?' · '+info.default:''),''),
+   ...supported.map(v=>new Option(v,v)),new Option(t('직접 입력','Custom'),'@'))
+  try{reflect(read())}catch(e){report(e)}
+ })
  const load=host.querySelector<HTMLSelectElement>('.copyInference')
  if(load)load.onchange=()=>{
   if(!load.value)return
-  fill(saved[Number(load.value)]?.settings??defaults)
+  fill(saved[Number(load.value)]?.settings??(policy?preset:undefined)??defaults)
   load.value='';sync()
  }
  const validate=(x:Options)=>{
@@ -391,9 +422,15 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
    else{
     if(e.target===effort||e.target===custom){
      selectEffort()
+     if(isObject(x.chat_template_kwargs)){
+      delete x.chat_template_kwargs.enable_thinking
+      if(!Object.keys(x.chat_template_kwargs).length)delete x.chat_template_kwargs
+     }
+     think.value=''
      if(effort.value)x.reasoning_effort=effort.value==='@'?custom.value.trim():effort.value
      else delete x.reasoning_effort
     }else if(e.target===think){
+     if(think.value){delete x.reasoning_effort;effort.value='';custom.value='';selectEffort()}
      if('chat_template_kwargs' in x&&!isObject(x.chat_template_kwargs))throw Error(t('JSON의 chat_template_kwargs를 확인하세요.','Check chat_template_kwargs in JSON.'))
      const args=isObject(x.chat_template_kwargs)?x.chat_template_kwargs:{}
      if(think.value)args.enable_thinking=think.value==='true'
@@ -416,7 +453,7 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
    const extra=read();validate(extra)
    if(!error.hidden)throw error.textContent
    if(!input('maxTokens').checkValidity())throw Error(t('최대 출력 토큰은 양의 정수로 입력하세요.','Enter a positive integer for max tokens.'))
-   return {max_tokens:Number(input('maxTokens').dataset.base),seed:input('sampleSeed').valueAsNumber,
+   return {max_tokens:policy?cap(policy):Number(input('maxTokens').dataset.base),seed:input('sampleSeed').valueAsNumber,
     top_p:input('topP').valueAsNumber,temperature:input('temp').valueAsNumber,extra}
   }catch(e){report(e);panel.open=true;host.scrollIntoView({block:'center'});throw e}
  }
@@ -430,7 +467,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  const eligible=b.lines.filter(l=>resumeCount(l,b.mode)>0)
  const pending=resume?eligible:[]
  if(resume&&!pending.length){toast(t('이어서 실행할 기록이 없습니다.','Nothing to resume.'));return}
- const recipe=!resume&&b.pack.kind==='truth200'?pendingRecipe?.header:null
+ const recipe=!resume&&pendingRecipe?.header.pack===b.pack.hash?pendingRecipe?.header:null
  const mode:Mode=recipe?.mode??(resume||b.mode.kind!=='archive'?b.mode:quick)
  const saved=b.lines.map(l=>l.run).filter(r=>!!r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported)
  const readers=new WeakMap<HTMLElement,()=>Settings>()
@@ -542,7 +579,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   <div><label class="check"><input class="reconnect" type="checkbox"> ${t('연결이 끊기면 같은 회차 다시 요청','Retry the same attempt after a disconnect')}</label>
   <div class="reconnectHint">${t('이전 응답은 합치지 않습니다. 유료 서버는 재요청에 추가 비용이 들 수 있습니다.','A retry restarts the response. Paid servers may bill the new request.')}</div></div>
   <div class="hint status" role="status" hidden></div>`
-  readers.set(el,inference(el.querySelector<HTMLElement>('.inference')!,l?.run.settings,saved,sync,recipe?.settings))
+  readers.set(el,inference(el.querySelector<HTMLElement>('.inference')!,l?.run.settings,saved,sync,recipe?.settings??(b.pack.policy?packSettings(b.pack.policy):undefined),b.pack.policy,b.pack.policy?[...new Set(b.pack.items.map(q=>cap(b.pack.policy!,q.recommended_tokens)))].sort((a,b)=>a-b):[]))
   if(l){
    if(focus)el.querySelector<HTMLInputElement>('.enabled')!.checked=focus===l
   }
@@ -575,18 +612,40 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   const selector=el.querySelector<HTMLSelectElement>('.serverProfile')
   const status=(message:unknown)=>{const out=get('status');out.hidden=false;out.textContent=String(message)}
   let query=0
+  let catalog:ModelInfo[]=[]
+  const applyInfo=()=>el.querySelector('.inference')!.dispatchEvent(new CustomEvent('modelInfo',{detail:catalog.find(m=>m.id===get('model').value.trim())}))
+  async function lookup(manual=false){
+   if(!manual&&(l||!isLocal(get('url').value)||!get('model').value.trim()))return
+   const task=++query
+   if(manual)status(t('조회 중…','Connecting…'))
+   try{
+    const found=await invoke<ModelInfo[]>('models',{url:baseURL(get('url').value),key:get('key').value,details:true})
+    if(query!==task||!el.isConnected)return
+    catalog=found
+    const models=found.map(m=>m.id)
+    el.querySelector('datalist')!.innerHTML=models.map(m=>'<option value="'+esc(m)+'"></option>').join('')
+    if(manual&&!l&&!get('model').value&&models.length){get('model').value=models[0];sync()}
+    applyInfo()
+    if(manual)status(get('model').value&&!models.includes(get('model').value)?t('저장한 모델 ID가 목록에 없습니다.','Saved model not found.'):l?t('연결됨 · ','Connected · ')+l.run.model:models.length+t('개 모델',' models'))
+   }catch(e){if(query===task&&manual)status(e)}
+  }
   const resetTarget=()=>{
+   catalog=[];applyInfo()
    query++;get('key').value='';get('status').hidden=true;el.querySelector('datalist')!.innerHTML=''
    get('reconnect').checked=isLocal(get('url').value)
   }
   get('url').oninput=()=>{if(selector)selector.value='';resetTarget()}
-  for(const field of ['model','label'])get(field).oninput=()=>{if(selector)selector.value=''}
+  get('label').oninput=()=>{if(selector)selector.value=''}
+  get('model').oninput=()=>{if(selector)selector.value='';applyInfo()}
+  get('model').onchange=()=>{if(!catalog.length)void lookup()}
+  get('url').onchange=()=>void lookup()
+  get('key').oninput=()=>{query++;catalog=[];applyInfo()}
   const fields=el.querySelector<HTMLDetailsElement>('.endpointFields')!
   const bind=(id?:string)=>bindLocalApi(r=>{
     get('url').value=r.url
     if(!l){get('model').value=r.model;get('label').value=available().find(p=>p.id===selector?.value)?.label||r.model}
     fields.open=!r.url||!r.model
-    resetTarget();sync()
+    resetTarget();sync();void lookup()
   },el,available(),id,l?.run.model)
   bind(assigned?.id)
   if(project&&selector){
@@ -600,16 +659,8 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    }
   }
   resetTarget()
-  get('find').onclick=async()=>{
-   const task=++query;status(t('조회 중…','Connecting…'))
-   try{
-    const models=await invoke<string[]>('models',{url:baseURL(get('url').value),key:get('key').value})
-    if(query!==task||!el.isConnected)return
-    el.querySelector('datalist')!.innerHTML=models.map(m=>'<option value="'+esc(m)+'"></option>').join('')
-    if(!l&&!get('model').value&&models.length){get('model').value=models[0];sync()}
-    status(get('model').value&&!models.includes(get('model').value)?t('저장한 모델 ID가 목록에 없습니다.','Saved model not found.'):l?t('연결됨 · ','Connected · ')+l.run.model:models.length+t('개 모델',' models'))
-   }catch(e){if(query===task)status(e)}
-  }
+  void lookup()
+  get('find').onclick=()=>void lookup(true)
  }
  modal().addEventListener('close',()=>form.querySelectorAll<HTMLInputElement>('.key').forEach(input=>input.value=''),{once:true})
  if(resume)pending.forEach(add);else add()
@@ -650,7 +701,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    const m:Mode={kind:inp('kind').value as Mode['kind'],count:n('count'),need:n('need')}
    sessionStorage.setItem(sessionKey,loopbackEndpoint(conns[0].url)||'')
    if(perfBusy())return
-   if(!resume&&b.pack.kind==='truth200'){
+   if(!resume){
     session.starting=true
     await new Promise<void>(done=>{modal().addEventListener('close',()=>done(),{once:true});modal().close()})
     try{if(!await beforeTruth(session,conns))return}finally{session.starting=false}

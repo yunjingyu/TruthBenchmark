@@ -89,12 +89,14 @@ function emblem(p){
  for(const char of norm(family))index=(index*31+char.codePointAt(0))>>>0
  return emblems[index%emblems.length]
 }
-function treeOf(rows){
+function treeOf(rows,speed){
  const root={children:new Map(),rows:[],path:[]}
  for(const r of rows){
   let node=root
   node.rows.push(r)
-  for(const name of modelParts(r.header.profile).path){
+  const path=[...modelParts(r.header.profile).path]
+  if(speed)path.push(...[r.gpu,r.engine,r.draft].filter(Boolean))
+  for(const name of path){
    const key=modelKey(name)
    if(!node.children.has(key))node.children.set(key,{name,path:[...node.path,name],children:new Map(),rows:[]})
    node=node.children.get(key)
@@ -143,7 +145,7 @@ export function summarize(rows,individual,combine=false,registered=rows){
  }
  return [...Map.groupBy(rows,key).values()].map(group=>{
   const sum=k=>group.reduce((n,r)=>n+r[k],0)
-  const correct=sum('correct'),total=200*group.length
+  const correct=sum('correct'),total=group.reduce((n,r)=>n+(r.sectionCount??200),0)
   const r={...group[0],group,correct,total,accuracy:100*correct/total,
    areas:[0,1,2,3].map(i=>group.reduce((n,r)=>n+r.areas[i],0))}
   for(const k of ['tokens','outputRate','inputRate','decode','prefill','tts','ttft','duration','perCorrect','size']){
@@ -159,6 +161,7 @@ export async function rankings(host,read,actions={}){
  const t=actions.t||((ko,en)=>en)
  const speed=actions.performance
  const col=speed?.cols??{accuracy:t('정답률','Accuracy'),outputRate:t('합산 출력','Total output'),inputRate:t('합산 입력','Total input'),decode:t('요청당 디코드','Decode / req'),prefill:t('요청당 프리필','Prefill / req'),tokens:t('생성 토큰','Tokens'),perCorrect:t('정답당 토큰','Tokens / correct'),tts:t('응답 시간','Response time'),ttft:t('첫 토큰','First token'),duration:t('전체 시간','Duration'),size:t('용량','Size')}
+ if(actions.section)for(const key of Object.keys(col))if(!['accuracy','size'].includes(key))delete col[key]
  const units=speed?.units??{outputRate:'tok/s',inputRate:'tok/s',decode:'tok/s',prefill:'tok/s',tts:t('초','s'),ttft:'ms',duration:t('분','min'),size:'GB'}
  const modes={quick:t('빠른 평가','Quick'),standard:t('표준 평가','Standard'),custom:t('사용자 지정','Custom')}
  const mode=h=>speed?h.profile.draft:modes[h.mode.kind]+(h.mode.kind==='custom'?' '+h.mode.need+'/'+h.mode.count:'')
@@ -174,7 +177,7 @@ export async function rankings(host,read,actions={}){
  if(!Array.isArray(records))throw Error('Invalid rankings')
  const ok=records.filter(x=>!x.flags.length)
  const badges=speed?new Map(records.map(r=>[r.key,r.source])):new Map(aggregate(ok).map(r=>[r.key,r.level]))
- const root=treeOf(records)
+ const root=treeOf(records,speed)
  const all=t('전체 모델','All models')
  const search=t('모델명, 양자화, 기여자 검색','Search model, format or contributor')
  const unique=f=>options([...new Set(records.map(f).filter(Boolean))].sort())
@@ -192,7 +195,7 @@ export async function rankings(host,read,actions={}){
   return '<span class="rkSchedule" data-exec="'+kind+'" title="'+esc(title+' · '+label)+'">'+esc(label)+'</span>'
  }
  const pick=t('모델 선택','Models')
- const tabs=speed?Object.keys(col).slice(0,7):['accuracy','outputRate','inputRate','decode','prefill','tokens','size']
+ const tabs=actions.section?['accuracy','size']:speed?Object.keys(col).slice(0,7):['accuracy','outputRate','inputRate','decode','prefill','tokens','size']
  host.innerHTML=`<section class="rkContent">
  <div class="rkTop">
  <div class="rkActions">
@@ -317,18 +320,26 @@ export async function rankings(host,read,actions={}){
   // Only the root is an aggregate leaderboard. A selected branch lists its packs.
   const upper=selected===root
   const individual=!upper&&!selected.children.size
-  groupToggle.hidden=speed?false:k!=='accuracy'||!upper
+  groupToggle.hidden=speed?!upper:k!=='accuracy'||!upper
   groupToggle.setAttribute('aria-pressed',String(combined))
-  groupToggle.textContent=speed?(combined?t('동일 설정 묶기 · 중앙값','Grouped · median'):t('개별 기록','Individual results')):combined?t('모델 통합 · 최고 비트 평균','Models · highest-bit average'):t('양자화별 보기','By quantization')
+  groupToggle.textContent=speed?(combined?t('모델별 최고 기록','Best per model'):t('개별 기록','Individual results')):combined?t('모델 통합 · 최고 비트 평균','Models · highest-bit average'):t('양자화별 보기','By quantization')
   const combine=combined&&upper&&k==='accuracy'
   const high=descending
-  current=(speed?speed.groups(rows,combined):summarize(rows,individual,combine,selected.rows.filter(r=>level==='review'?r.flags.length:!r.flags.length))).sort((a,b)=>{
+  current=(speed?speed.groups(rows):summarize(rows,individual,combine,selected.rows.filter(r=>level==='review'?r.flags.length:!r.flags.length))).sort((a,b)=>{
    const x=value(a,k),y=value(b,k)
    return !Number.isFinite(x)?Number.isFinite(y)?1:0:!Number.isFinite(y)?-1:high?y-x:x-y
   })
   // The score only includes the highest bit depth. The picker includes all matching packs.
   const variants=Map.groupBy(rows,r=>baseId(r.header.profile))
-  for(const item of current)item.children=item.topBits?variants.get(baseId(item.header.profile)):item.group
+  if(speed&&combined&&upper){
+   const leaders=new Map()
+   for(const item of current){
+    const id=baseId(item.header.profile)
+    if(!leaders.has(id))leaders.set(id,item)
+   }
+   current=[...leaders.values()]
+  }
+  for(const item of current)item.children=speed&&combined&&upper?variants.get(baseId(item.header.profile)):item.topBits?variants.get(baseId(item.header.profile)):item.group
   el('#rkModels span').textContent=selected.name||pick
   modelButton.title=selected.path.join(' / ')||all
   const peak=current.reduce((max,r)=>Math.max(max,value(r,k)||0),0)
@@ -381,9 +392,9 @@ export async function rankings(host,read,actions={}){
   if(cache.has(r.issue))return cache.get(r.issue)
   const g=await read(r.gist+'/'+r.rev),run=await unpack(g.files,r.sha)
   const checked=await validate(run)
-  if(checked.fingerprint!==r.fingerprint||stable(run.header)!==stable(r.header)||checked.correct!==r.correct||checked.tokens!==r.tokens)
+  if(checked.fingerprint!==r.fingerprint||stable(run.header)!==stable(r.header)||checked.correct!==(r.full??r).correct||checked.tokens!==(r.full??r).tokens||(actions.section&&checked.areas[actions.section.index]!==r.correct))
    throw Error(t('랭킹과 기록이 일치하지 않습니다.','Result does not match ranking.'))
-  const entry={record:r,run}
+  const entry={record:r.full??r,run}
   cache.set(r.issue,entry)
   return entry
  }
@@ -442,7 +453,7 @@ export async function rankings(host,read,actions={}){
   return `<div class="rkRun" data-issue="${r.issue}">
    <div class="rkRunHead"><div><strong>${esc(model(p))}</strong>
    ${speed?speed.run(r):`   <small>@${esc(r.user)} · ${scheduleTag(r.header.settings)} #${r.issue} · ${esc(mode(r.header))} · ${esc([p.hardware?.gpu,p.engine].filter(Boolean).join(' · ')||'v'+r.header.app)}</small></div>
-   <div><strong>${pct(r.accuracy)}</strong> <small>${r.correct} / 200</small></div>
+   <div><strong>${pct(r.accuracy)}</strong> <small>${r.correct} / ${r.sectionCount??200}</small></div>
    <div>${esc(metric(r,'decode')||'—')}<small>${esc(metric(r,'tokens')||'—')}</small></div>
 `}
    <button class="rkConfig" aria-expanded="${expanded}">${settingsLabel}${down}</button>
@@ -457,7 +468,7 @@ export async function rankings(host,read,actions={}){
   if(close)return
   if(button.matches('.rkVariants')){
    box.innerHTML='<div class="rkDetailHead"><strong>'+esc(modelParts(group[0].header.profile).name)+'</strong><button class="rkDismiss" aria-label="'+t('닫기','Close')+'">×</button></div>'+
-    [...Map.groupBy(group,r=>modelParts(r.header.profile).tag)].map(([tag,items])=>'<div class="rkLeaf"><strong>'+esc(tag||t('기타','Other'))+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>').join('')
+    [...Map.groupBy(group,r=>[modelParts(r.header.profile).tag,speed?r.gpu:'',speed?r.engine:''].filter(Boolean).join(' · '))].map(([tag,items])=>'<div class="rkLeaf"><strong>'+esc(tag||t('기타','Other'))+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>').join('')
    return
   }
   const users=Map.groupBy(group,r=>r.uid??norm(r.user))

@@ -11,6 +11,7 @@ import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    "src-tauri/src/challenge.json",
     "linux/Cargo.toml", "linux/Cargo.lock", "vite.linux.ts", "scripts/package_linux.py", "docs/linux.md", "build-linux.sh",
     "src/community/arena.png", "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",
     "assets/comparison.png", "assets/setup.png", "assets/project.png", "assets/connect.png",

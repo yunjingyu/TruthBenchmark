@@ -22,9 +22,7 @@ impl Process {
         cmd.creation_flags(0x08000000);
         let mut child = cmd
             .current_dir(dir)
-            .args(if cfg!(target_os="linux") {
-                &["-I", "-u", "-c", "import sys,runpy,os;sys.path.insert(0,os.getcwd());runpy.run_path('worker.py',run_name='__main__')"][..]
-            } else { &["-I", "-u", "worker.py"][..] })
+            .args(["-I","-u","-c","import sys,os;sys.path.insert(0,os.getcwd());__file__=os.path.abspath('worker.py');exec(compile(sys.argv[1],__file__,'exec'))",include_str!("../../grader/worker.py")])
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -79,6 +77,39 @@ enum Grade {
     Worker(Vec<u8>),
 }
 
+// Only inspect the last non-empty line; option letters in the explanation do not count.
+fn final_choice(text:&str)->Option<&str>{
+    let line=text.trim().lines().last()?.trim();
+    let clean=line.trim_end_matches(|c:char|c.is_whitespace()||".!*$)}]".contains(c));
+    let start=clean.len().checked_sub(1)?;
+    let letter=clean.get(start..)?;
+    if !matches!(letter.as_bytes(),[b'A'..=b'J']) {return None}
+    let before=&clean[..start];
+    if !before.is_empty() && !before.ends_with(|c:char| c.is_whitespace()||":([{*$".contains(c)){return None}
+    let prefix=before.trim_end_matches(|c:char| c.is_whitespace()||":([{*$".contains(c));
+    let prefix=prefix.strip_suffix("\\boxed").unwrap_or(prefix).trim_end_matches(|c:char|c.is_whitespace()||":*$".contains(c));
+    let lower=prefix.to_ascii_lowercase();
+    if lower.is_empty() || ["answer","answer is","option","option is","정답"].iter().any(|key| lower==*key||lower.ends_with(&format!(" {key}"))){
+        Some(letter)
+    }else{None}
+}
+
+pub(crate) fn score_choice(q:&Value,answer:&str)->Result<Value>{
+    let choice=final_choice(answer).unwrap_or("");
+    let mut grade=crate::pack::score(q,choice)?;
+    grade["note"]=json!(format!("최종 선택지 · {}",if choice.is_empty(){"판독 불가"}else{choice}));
+    grade["note_en"]=json!(format!("Final option · {}",if choice.is_empty(){"unrecognized"}else{choice}));
+    Ok(grade)
+}
+
+#[test]
+fn pack_choice_formats(){
+    for text in ["A","Solution B.\nAnswer: A","(A)","The answer is **A**.",r"$\boxed{A}$","Answer: (A)"]{
+        assert_eq!(final_choice(text),Some("A"));
+    }
+    for text in ["A or B","Answer: A and B","CAT",""]{assert!(final_choice(text).is_none());}
+}
+
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn grade_answer(
     app: tauri::AppHandle,
@@ -91,11 +122,14 @@ pub async fn grade_answer(
     let task = tauri::async_runtime::spawn_blocking(move || -> Result<Grade> {
         let p = crate::pack::resolve(&context, pack.as_deref())?;
         let q = p["items"].get(idx).ok_or("Unknown question")?;
-        if p["kind"] == "truth200" {
+        if p["kind"] == "truth200" || matches!(q["grader"].as_str(),Some("boxed-integer"|"gpqa-letter"|"lcb-functional"|"lcb-stdin")) || matches!(q["grader"].as_str(),Some("ifeval-strict+loose"|"tool-calls")) {
             let msg = serde_json::to_vec(&json!({"item":q,"answer":answer})).map_err(err)?;
             Ok(Grade::Worker(msg))
         } else {
-            crate::pack::score(q, &answer).map(Grade::Native)
+            if q["grader"]=="final-choice" || p["items"][0]["pack_policy"]["final_letter"]==true {
+                let grade=score_choice(q,&answer)?;
+                Ok(Grade::Native(grade))
+            }else{crate::pack::score(q, &answer).map(Grade::Native)}
         }
     })
     .await
