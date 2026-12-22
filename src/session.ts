@@ -297,7 +297,7 @@ export class Session{
 const field=(name:string,caption:string,value:number|undefined,attrs='')=>`<label>${caption}<input type="number" name="${name}" value="${value??''}" required ${attrs}></label>`
 const defaults:Settings={max_tokens:32768,temperature:1,top_p:.95,seed:1000}
 type ModelInfo={id:string,efforts:string[]|null,default:string|null}
-const effortOptions=['none','minimal','low','medium','high','xhigh']
+const effortOptions=['none','minimal','low','medium','high','xhigh','max']
 type Options=Record<string,unknown>
 const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArray(x)
 

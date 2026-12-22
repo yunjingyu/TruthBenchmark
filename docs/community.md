@@ -20,6 +20,10 @@ Only enable answer sharing if the generated final text can be published. The cli
 Select a model to see each run, move the question and attempt selectors, scrub answer text or regrade a shared final answer with the local grader. Select several models to compare. The 40-second replay is a presentation timeline. Per-answer scrubbing uses recorded samples. Missing counts stay blank. Use settings copies the sampling and schedule into the next new Truth 200 setup. Choose the server, model and matching engine options yourself. Check all settings before starting.
 
 
+## 1.5.3 · Publish or withdraw in one confirmation
+
+Select **Publish** or the world rank beside a saved Truth 200 or Truth Challenge 150 run. With GitHub connected, choose **Confirm** or **Cancel**. Saved settings and scores are read automatically, including the original `max` reasoning effort. No model form is required. Answer text stays private by default. Withdrawing a result leaves the Gist and your local run intact.
+
 ## 1.5.2 · Manage published benchmark runs
 
 Select **Publish** beside a completed run to submit it later. The project list shows the world accuracy rank for that pack, using the same highest-bit model average as the leaderboard.
@@ -45,9 +49,9 @@ Withdrawal closes the selected submission issue. The next rankings refresh refle
 
 ## Publish a previous run (Legacy)
 
-In Projects → Settings, open **Publish a previous run**. Select a complete local Truth 200 or Truth Challenge 150 run, enter its original app version and a public model name. The version is declared by the contributor. Choose MoE experts or Dense FFN and enter only that main weight format and bpw. Attach a matching file to calculate SHA-256 and size, or leave unknown values empty. Never substitute a section hash for the full file hash.
+Select **Publish** on a completed Truth 200 or Truth Challenge 150 run in Projects. A linked GitHub account goes straight to **Confirm** or **Cancel**. With no connection, select **Connect GitHub** first. Confirming posts the saved model ID, original app version, allowed settings, per-question metrics and answer hashes. Unknown file hashes and quantization details are omitted. This does not enable automatic publication. Select the world rank to withdraw that submission, or the withdrawn entry to restore it if permitted. Withdrawal leaves the public Gist intact.
 
-Review the account, settings, metrics and recalculated score. **Publish only this run** posts this record without changing automatic submission. A public Gist and issue contain the report, including answer hashes. Final answers are off by default. To share them, check **Share final answers for this run**, review the text and confirm. For a published Legacy run, select the same record and choose **Add answers to existing run**. The app matches the original answer hashes, keeps its scores and attaches text to the same public Gist. Empty responses, GPQA answers, reasoning, local labels and file paths are excluded. Public revisions may persist. Legacy reports have no verified start time and are grouped separately. Missing totals are displayed as a dash.
+Answer sharing remains off by default. To include final answers, open **Settings → Saved runs and answer sharing**, select the run, enable **Include final answers**, review the text and confirm. The app matches the original answer hashes, keeps its scores and attaches text to the same public Gist. Empty responses, GPQA answers, reasoning, local labels and file paths are excluded. Public revisions may persist. Legacy reports have no verified start time and are grouped separately. Missing totals are displayed as a dash.
 
 ## Throughput
 Total output and total input divide generated and processed prompt tokens respectively by elapsed benchmark seconds, including overlapping requests, waiting and grading. Processed prompt counts use server counts when available or input tokens less reported cache hits. Missing duration or incomplete token counts leave the corresponding rate unranked. Decode and prefill use accumulated request times. Prefill excludes cached requests. Rates are computed per run before taking the median.

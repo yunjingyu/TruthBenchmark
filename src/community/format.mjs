@@ -35,7 +35,7 @@ export function cleanSettings(s){
   if(k==='timeout_sec')continue
   if(k==='chat_template_kwargs'&&v&&Object.keys(v).every(a=>a==='enable_thinking')&&typeof v.enable_thinking==='boolean')extra[k]={enable_thinking:v.enable_thinking}
   else if(k==='stream_options'&&v&&Object.keys(v).every(a=>a==='include_usage')&&typeof v.include_usage==='boolean')extra[k]={include_usage:v.include_usage}
-  else if(k==='reasoning_effort'&&['none','minimal','low','medium','high','xhigh'].includes(v))extra[k]=v
+  else if(k==='reasoning_effort'&&['none','minimal','low','medium','high','xhigh','max'].includes(v))extra[k]=v
   else if(k==='seed'&&(v===false||v===null))extra[k]=v
   else if(k==='stream'&&typeof v==='boolean')extra[k]=v
   else if(k==='stream_options'&&(v===false||v===null))extra[k]=v

@@ -5,7 +5,7 @@ import {archive, Mode, modeName, number as num, Pack, PackInfo, quick, Run, stan
 import {$,dialog,esc,icon,ko,language,workspaceTabs,modal,modeHelp,t,toast} from './ui'
 import {removeProjectProfiles} from './profiles'
 import {pickProjectTokens} from './projectTokens'
-import {communitySettings,joinWorld,submitted,submitting} from './community'
+import {communitySettings,confirmWorldRun,submitting} from './community'
 import {ProjectRanks} from './projectRanks'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {footer,aboutApp,platformName,linuxHost} from './about'
@@ -269,8 +269,7 @@ export class Hub {
      if(!btn||btn.disabled)return
      const r=p.ids.map(id=>this.runs().find(v=>v.id===id)).filter((v):v is Run=>!!v)[Number(btn.dataset.world)]
      if(!r||submitting(r.id))return
-     if(submitted(r.id))projectVisibility(this,p,false,r)
-     else joinWorld(r)
+     confirmWorldRun(r)
      modal().addEventListener('close',()=>{if(!this.current&&$('#rows'))this.render()},{once:true})
      return
     }
