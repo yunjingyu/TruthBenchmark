@@ -127,7 +127,7 @@ export function primaryBits(p){
  const match=/^(?:(?:I|T)?Q([1-8])(?:_|$)|(?:BF|F|NVFP|MXFP|FP|INT|UINT|NF)(32|16|8|6|4|3|2)$|(?:GPTQ|AWQ)_(?:INT)?([248])(?:BIT)?$|([248])BIT$)/.exec(f)
  return match?Number(match.slice(1).find(Boolean)):null
 }
-const baseId=p=>modelKey(modelParts(p).name)
+export const baseId=p=>modelKey(modelParts(p).name)
 export function summarize(rows,individual,combine=false,registered=rows){
  const maxBits=new Map()
  if(combine){

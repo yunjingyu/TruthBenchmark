@@ -13,7 +13,7 @@
 .searchBox{display:flex;align-items:center;gap:9px;flex-direction:row;padding:0 10px;width:clamp(195px,19vw,280px);margin-right:5px}
 .searchBox:focus-within{border-color:var(--primary)}
 .searchBox input{background:none;border:none;outline:0;padding:0;flex:1;color:#ebedf3;height:32px;font-weight:450}
-.hubGrid{display:grid;align-items:center;grid-template-columns:minmax(260px,1fr) minmax(93px,12%) minmax(155px,17%) minmax(124px,16%) 70px;column-gap:clamp(12px,2vw,38px);padding:0 20px 0 24px}
+.hubGrid{display:grid;align-items:center;grid-template-columns:minmax(230px,1fr) minmax(86px,10%) minmax(145px,16%) minmax(122px,13%) 120px 70px;column-gap:clamp(12px,1.5vw,24px);padding:0 20px 0 24px}
 .projectActions{display:flex;align-items:center;gap:2px;cursor:default}
 .projectActions .removeProjectButton{color:#9ba6b4}
 .projectActions .removeProjectButton:hover,.projectActions .removeProjectButton:focus-visible{color:#ff939d;background:#492a31}
@@ -106,3 +106,20 @@ button.projectOpen,button.projectOpen:not(:disabled):hover{display:block;backgro
 .linkedRun button{margin:8px 8px 0 0}
 .linkedRun label:not(:has(input)){cursor:default}
 .projectMenu button{justify-content:flex-start}
+.columnTitle .worldColumn{text-align:center}
+.projectRanks{display:grid;justify-items:stretch;gap:6px;padding:10px 0;cursor:default}
+.projectRanks .runRank{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:650;padding:0 7px;height:34px;white-space:nowrap;border-radius:9px;font-variant-numeric:tabular-nums}
+.runRank small{font-size:11px;opacity:.8;border-right:1px solid currentColor;padding-right:6px}
+.projectRanks .runRank.wait{font-size:12px;border-color:transparent;background:transparent;color:#94a2b6;opacity:1}
+.projectRanks .runRank.post{position:relative;overflow:hidden;background:#11382f;color:#70ffdb;border-color:#3fe1bb}
+.projectRanks .runRank.post:hover{color:#051915;background:#42e7bf}
+.projectRanks .runRank.ranked{border-color:#ab8b40;color:#ffe091;background:#352d1a;font-size:14px}
+.projectRanks .runRank.linked{color:#8bdbff;border-color:#36566a;background:#192c39}
+@media(prefers-reduced-motion:no-preference){
+ .projectRanks .runRank.post{animation:rankPulse 3.6s ease-in-out infinite}
+ .projectRanks .runRank.post::after{content:"";position:absolute;inset:-2px;pointer-events:none;background:linear-gradient(108deg,transparent 29%,#aeffea47 50%,transparent 71%);animation:rankGlint 3.6s ease-in-out infinite}
+}
+@keyframes rankPulse{0%,100%{box-shadow:0 0 4px #36dfb71a}42%{box-shadow:0 0 13px #36dfb751}}
+@keyframes rankGlint{0%,20%{transform:translateX(-100%)}56%,100%{transform:translateX(100%)}}
+@media(max-width:1150px){.hubGrid{column-gap:12px}.projectRanks .runRank{font-size:12px}.hubMode{font-size:12px}}
+@media(max-width:955px){.hubGrid{grid-template-columns:minmax(220px,1fr) 90px minmax(136px,17%) 110px 68px}.hubGrid time,.columnTitle>span:nth-child(4){display:none}}

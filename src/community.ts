@@ -125,7 +125,7 @@ async function transmit(id:string){
  if(await gh('account')!==j.user)throw Error('GitHub account changed')
  if(stamp!==epoch||!prefs().enabled||!read(job+id))return
  const issue=await gh('finish',{gist:j.gist,data:encoded,sha})
- localStorage.setItem(receipt+id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user}))
+ localStorage.setItem(receipt+id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user,sentAt:Date.now()}))
  localStorage.removeItem(job+id)
  toast(t('월드 랭킹 등록 접수 #','World ranking submission #')+issue)
  }catch(e){status(id,String(e));toast(t('월드 랭킹 등록 대기 · ','Submission pending · ')+String(e))}finally{active.delete(id)}
@@ -366,7 +366,7 @@ function bindLegacy(selected?:Run,onSubmit?:()=>Promise<void>,expectedUser?:stri
    }
    const {data,sha,size}=j.encoded
    const issue=await gh('finish',{gist:j.gist,data,sha,extra:j.extra})
-   localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user}))
+   localStorage.setItem(receipt+j.id,JSON.stringify({issue,size,name:j.header.profile.name,gist:j.gist,sha,login:j.user,sentAt:Date.now()}))
    reset();out.textContent=t('월드 랭킹 등록 접수 #','World ranking submission #')+issue
    if(selected&&box.isConnected){
     const link=$<HTMLInputElement>('#worldAuto')
@@ -515,6 +515,15 @@ export function joinWorld(run?:Run,next?:()=>void){
   try{
    user=await signIn(auth,out)
    if(!root.isConnected||!modal().open)return
+   if(run&&!submitted(run.id)){
+    auth.disabled=true;out.textContent=t('기존 등록 확인 중…','Checking previous submissions…')
+    try{
+     const linked=await projectLookup(user)(run)
+     if(!root.isConnected||!modal().open)return
+     if(linked){toast(t('이미 등록된 기록입니다.','Already submitted.'));done();return}
+     out.textContent=''
+    }finally{auth.disabled=false}
+   }
    auth.disabled=true;auth.classList.remove('primary')
    $('#worldReady').hidden=false
    if(run)bindLegacy(run,apply,user)
@@ -655,6 +664,9 @@ export function projectLookup(login:string){
   }
   const {issue,gist,sha}=candidate
   const ref=await gh('run_status',{login,issue,gist,sha})
+  if(!prior?.gist||!!prior.closed!==ref.closed){
+   localStorage.setItem(receipt+r.id,JSON.stringify({...prior,...ref,login,name:prior?.name??candidate.header?.profile?.name??r.label}))
+  }
   return {...ref,login}
  }
 }
@@ -662,6 +674,6 @@ export async function changeVisibility(r:Run,ref:RankingRef,restore=false){
  const prior=submitted(r.id)
  if(submitting(r.id)||prior&&prior.issue!==ref.issue)throw Error(t('등록 상태가 변경됐습니다.','Submission changed.'))
  const result=await gh(restore?'restore_run':'withdraw_run',ref)
- localStorage.setItem(receipt+r.id,JSON.stringify({...prior,...result,login:ref.login}))
+ localStorage.setItem(receipt+r.id,JSON.stringify({...prior,...result,login:ref.login,sentAt:Date.now()}))
  return {...result,login:ref.login} as RankingRef
 }

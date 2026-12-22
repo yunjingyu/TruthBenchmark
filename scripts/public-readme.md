@@ -30,6 +30,8 @@
 
 ## 1.5.2 · Manage published benchmark runs
 
+Select **Publish** beside a completed run to submit it later. The project list shows the world accuracy rank for that pack, using the same highest-bit model average as the leaderboard.
+
 In a project's **··· → Manage world rankings** menu, connect GitHub to publish or withdraw individual full Truth 200 and Truth Challenge 150 runs. Deleting a project defaults to removing only the local project. To withdraw results too, select the individual submissions. Runs shared with other projects are marked.
 
 Withdrawal closes the selected submission issue. The next rankings refresh reflects the change. Saved answers and the public GitHub Gist remain available. To delete the public original separately, copy its URL and manage it on GitHub. Deleting that Gist prevents restoration of the original submission.

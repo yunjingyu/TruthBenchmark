@@ -5,7 +5,8 @@ import {archive, Mode, modeName, number as num, Pack, PackInfo, quick, Run, stan
 import {$,dialog,esc,icon,ko,language,workspaceTabs,modal,modeHelp,t,toast} from './ui'
 import {removeProjectProfiles} from './profiles'
 import {pickProjectTokens} from './projectTokens'
-import {communitySettings} from './community'
+import {communitySettings,joinWorld,submitted,submitting} from './community'
+import {ProjectRanks} from './projectRanks'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {footer,aboutApp,platformName,linuxHost} from './about'
 import {refreshUpdates} from './updates'
@@ -58,6 +59,7 @@ export class Hub {
  filter='all'
  search=''
  sort='date'
+ private ranks=new ProjectRanks()
  timer=0
  write:Promise<void>=Promise.resolve()
  deleting=false
@@ -191,7 +193,7 @@ export class Hub {
     <div class="flow hubBar"><div class="row">${['all','open','done'].map((k,i)=>`<button data-filter="${k}" class="bare">${[t('전체','All'),t('진행 중','In progress'),t('완료','Completed')][i]}</button>`).join('')}</div>
     <div class="row"><label class="searchBox">${icon('Search',16)}<input id="searchProject" placeholder="${t('프로젝트 또는 모델 검색','Search projects or models')}" type="search" value="${esc(this.search)}"></label>
     <select id="order" aria-label="${t('정렬','Order')}"><option value="date">${t('최근 변경순','Recently updated')}</option><option value="name">${t('이름순','Name')}</option></select></div></div>
-    <div class="hubGrid columnTitle"><span>${t('프로젝트 이름','Project name')}</span><span>${t('평가 모드','Mode')}</span><span>${t('진행률','Progress')}</span><span>${t('마지막 변경','Last updated')}</span><span></span></div>
+    <div class="hubGrid columnTitle"><span>${t('프로젝트 이름','Project name')}</span><span>${t('평가 모드','Mode')}</span><span>${t('진행률','Progress')}</span><span>${t('마지막 변경','Last updated')}</span><span class="worldColumn">${t('월드 랭킹','World rank')}</span><span></span></div>
     <div id="rows"></div></section></main>
    <footer class="appFoot"><span>${icon('MonitorPlay',15)} ${platformName}</span><span>${this.packs.filter(x=>!x.parent).length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
@@ -216,9 +218,15 @@ export class Hub {
   order.onchange=()=>{this.sort=order.value;this.render()}
   $('#searchProject').oninput=e=>{this.search=(e.target as HTMLInputElement).value;this.render()}
   this.render()
+  const refresh=()=>{
+   const ids=new Set(this.projects.flatMap(p=>p.ids))
+   void this.ranks.refresh(this.runs().filter(r=>ids.has(r.id)),()=>{if(!this.current&&$('#rows'))this.render()})
+  }
+  refresh()
   clearInterval(this.timer)
   this.timer=window.setInterval(async()=>{
    if(document.hidden||modal().open||!$('#rows'))return
+   refresh()
    const latest=await invoke<Counts>('project_counts')
    if(JSON.stringify(latest)!==JSON.stringify(this.counts)){this.counts=latest;this.render()}
   },5000)
@@ -244,6 +252,7 @@ export class Hub {
     <span class="hubMode">${p.mode.kind==='archive'?t('원본 기록','Original'):modeName(p.mode)} ${modeHelp(p.mode.kind)}</span>
     <div class="hubProgress ${complete?'graded':''}"><div class="flow"><b>${complete?icon('CircleCheck',15):''}${max?num(pct,Number(pct%1!==0))+'%':t('시작 전','New')}</b><small>${max?num(n)+' / '+num(max):''}</small></div><div><i style="width:${pct}%"></i></div></div>
     <time>${when.toLocaleDateString(ko?'ko-KR':'en-US',{month:'short',day:'numeric',year:'numeric'})} <small>${when.toLocaleTimeString(ko?'ko-KR':'en-US',{hour:'2-digit',minute:'2-digit'})}</small></time>
+    <div class="projectRanks">${runs.map((r,i)=>this.ranks.cell(r,!!source&&done[i]===source.count*r.mode.count,i,runs.length>1)).join('')||'<span>—</span>'}</div>
     <div class="projectActions">
      <button type="button" class="icon rename" title="${t('프로젝트 관리','Manage project')}" aria-label="${t('프로젝트 관리','Manage project')} · ${esc(p.name)}">${icon('Ellipsis',19)}</button>
      <button type="button" class="icon removeProjectButton" title="${t('프로젝트 삭제','Delete project')}" aria-label="${t('프로젝트 삭제','Delete project')} · ${esc(p.name)}">${icon('Trash2',16)}</button>
@@ -255,6 +264,16 @@ export class Hub {
    row.onclick=e=>{
     if(this.current||this.deleting||this.busy())return
     const target=e.target as Element
+    if(target.closest('.projectRanks')){
+     const btn=target.closest<HTMLButtonElement>('button[data-world]')
+     if(!btn||btn.disabled)return
+     const r=p.ids.map(id=>this.runs().find(v=>v.id===id)).filter((v):v is Run=>!!v)[Number(btn.dataset.world)]
+     if(!r||submitting(r.id))return
+     if(submitted(r.id))projectVisibility(this,p,false,r)
+     else joinWorld(r)
+     modal().addEventListener('close',()=>{if(!this.current&&$('#rows'))this.render()},{once:true})
+     return
+    }
     if(target.closest('.removeProjectButton'))projectVisibility(this,p,true)
     else if(target.closest('.rename'))projectMenu(this,p)
     else if(!target.closest('.projectActions,.modeHelp'))void this.enter(p)

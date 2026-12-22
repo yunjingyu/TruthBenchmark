@@ -13,10 +13,10 @@ export function projectMenu(hub:Hub,p:Project){
  modal().querySelector<HTMLButtonElement>('#renameProject')!.onclick=()=>hub.edit(p)
  modal().querySelector<HTMLButtonElement>('#manageProject')!.onclick=()=>projectVisibility(hub,p,false)
 }
-export function projectVisibility(hub:Hub,p:Project,deleting:boolean){
+export function projectVisibility(hub:Hub,p:Project,deleting:boolean,only?:Run){
  if(hub.deleting||hub.current)return
  const updated=p.updated
- const rows=hub.runs().filter(r=>p.ids.includes(r.id)&&r.pack===p.pack&&!r.imported&&!r.archive&&r.settings&&packLength(r.pack)>0)
+ const rows=hub.runs().filter(r=>(!only||only.id===r.id)&&p.ids.includes(r.id)&&r.pack===p.pack&&!r.imported&&!r.archive&&r.settings&&packLength(r.pack)>0)
  const complete=({id,pack,mode}:Run)=>{
   const counts=hub.counts[id]?.byQuestion
   return counts?.length===packLength(pack)&&counts.every(n=>n===mode.count)
@@ -51,10 +51,8 @@ export function projectVisibility(hub:Hub,p:Project,deleting:boolean){
  const live=()=>root.isConnected&&d.open
  const sync=()=>{
   box.hidden=deleting&&!remote?.checked
-  if(box.hidden){
-   chosen.clear()
-   if(remote)remote.parentElement!.lastChild!.textContent=local.checked?t('월드 랭킹에서도 내리기','Also withdraw from world rankings'):t('월드 랭킹에서 내리기','Withdraw from world rankings')
-  }
+  if(box.hidden)chosen.clear()
+  if(remote)remote.parentElement!.lastChild!.textContent=local.checked?t('월드 랭킹에서도 내리기','Also withdraw from world rankings'):t('월드 랭킹에서 내리기','Withdraw from world rankings')
   if(list)for(const input of list.querySelectorAll('input'))if(box.hidden)input.checked=false
   const del=!!local?.checked
   apply.hidden=!deleting&&!chosen.size
