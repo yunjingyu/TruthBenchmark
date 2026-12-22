@@ -27,3 +27,6 @@ race-topics.*.txt
 *.pem
 *.pfx
 *.p12
+
+/linux/target/
+/dist-linux/

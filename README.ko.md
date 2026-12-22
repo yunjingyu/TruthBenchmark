@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>같은 문항에서 모델별 정답과 토큰 사용량을 비교하세요.</strong><br>
-  <sub>Windows x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>Windows x64 + Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
 </p>
 
 <p align="center">
@@ -16,6 +16,7 @@
   <a href="#설치">한 줄 설치</a> &nbsp;·&nbsp;
   <a href="#월드-벤치마크-랭킹">랭킹</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">비교 보드</a> &nbsp;·&nbsp;
+  <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">영상 저장</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">기여</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
@@ -40,6 +41,12 @@
 </p>
 
 ## 설치
+
+**[Linux x64 · 설치와 실행](docs/linux.md)**
+
+Linux 이식에 기여해 주신 [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux)님께 감사드립니다. 두 운영체제에서 같은 Rust 엔진으로 실행하고 채점합니다.
+
+### Windows x64
 
 설치할 폴더만 바꾸고 명령 프롬프트에서 실행하세요. 처음 설치할 때는 새 폴더를 지정합니다.
 

@@ -1,4 +1,6 @@
-//! Only the clean Windows edition follows the pinned GitHub release channel.
+//! Platform-specific feeds share the same publisher key and verification code.
+#[cfg(windows)]
+use std::process::{Command, Stdio};
 #[path = "update_feed.rs"]
 mod feed;
 use feed::Feed;
@@ -7,7 +9,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::PathBuf,
-    process::{Command, Stdio},
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
@@ -27,15 +28,15 @@ struct Installation {
 }
 impl Installation {
     fn of(app: &AppHandle) -> Res<Self> {
-        if !cfg!(target_os = "windows") {
+        if !cfg!(any(target_os="windows",target_os="linux")) {
             return Err("Windows build only".into());
         }
         let exe = std::env::current_exe().map_err(err)?;
-        if exe.file_name().and_then(|x| x.to_str()) != Some("truth-benchmark.exe") {
+        if cfg!(windows) && exe.file_name().and_then(|x| x.to_str()) != Some("truth-benchmark.exe") {
             return Err("Unexpected installed executable name".into());
         }
         let target = exe.parent().ok_or("App folder not found")?.to_path_buf();
-        let portable = !crate::bootstrap::public(app) || !target.join("uninstall.exe").is_file();
+        let portable = cfg!(target_os="linux") || !crate::bootstrap::public(app) || !target.join("uninstall.exe").is_file();
         let slot = format!("{:x}", Sha256::digest(target.to_string_lossy().as_bytes()));
         let cache = app
             .path()
@@ -119,13 +120,13 @@ fn ready_to_install(app: &AppHandle) -> Res<()> {
     }
     Ok(())
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn check_update(app: AppHandle) -> Res<Option<Value>> {
     let _lock = LOCK.lock().await;
     let ins = Installation::of(&app)?;
     ready_to_install(&app)?;
     let raw = fetch(
-        format!("{}/releases/latest/download/latest.json", feed::repo()?),
+        format!("{}/releases/latest/download/{}", feed::repo()?,if cfg!(target_os="linux"){"latest-linux.json"}else{"latest.json"}),
         16384,
     )
     .await?;
@@ -135,7 +136,7 @@ pub async fn check_update(app: AppHandle) -> Res<Option<Value>> {
     ins.write("candidate.json", &raw)?;
     Ok(Some(ins.info(&f)))
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn download_update(app: AppHandle, version: String) -> Res<()> {
     let _lock = LOCK.lock().await;
     let ins = Installation::of(&app)?;
@@ -158,13 +159,13 @@ pub async fn download_update(app: AppHandle, version: String) -> Res<()> {
     )?;
     ins.write("ready.json", &raw)
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn staged_update(app: AppHandle) -> Res<Option<Value>> {
     let _lock = LOCK.lock().await;
     let ins = Installation::of(&app)?;
     Ok(ins.verified()?.map(|f| ins.info(&f)))
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn update_result(app: AppHandle) -> Res<Option<Value>> {
     let _lock = LOCK.lock().await;
     let ins = Installation::of(&app)?;
@@ -191,7 +192,7 @@ pub async fn update_result(app: AppHandle) -> Res<Option<Value>> {
     Ok(Some(result))
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn install_update(app: AppHandle, version: String, on_exit: Option<bool>) -> Res<()> {
     let _lock = LOCK.lock().await;
     let ins = Installation::of(&app)?;
@@ -199,7 +200,24 @@ pub async fn install_update(app: AppHandle, version: String, on_exit: Option<boo
         .verified()?
         .filter(|f| f.version == version)
         .ok_or("No matching verified update")?;
-    let personal = !crate::bootstrap::public(&app);
+#[cfg(target_os="linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::io::Write;
+        ready_to_install(&app)?;
+        let exe=std::env::current_exe().map_err(err)?;
+        let part=ins.target.join(format!(".truth-{}",uuid::Uuid::new_v4()));
+        let data=fs::read(ins.file()).map_err(err)?;
+        f.portable.verify(&data)?;
+        let mut file=fs::OpenOptions::new().create_new(true).write(true).mode(0o755).open(&part).map_err(err)?;
+        file.write_all(&data).map_err(err)?;file.sync_all().map_err(err)?;drop(file);
+        fs::rename(part,&exe).map_err(err)?;
+        ins.write("update-result.json",json!({"version":version,"ok":true}).to_string().as_bytes())?;
+        crate::linux_host::restart(exe,on_exit.unwrap_or(false));
+        Ok(())
+    }
+#[cfg(not(target_os="linux"))]
+    {let personal = !crate::bootstrap::public(&app);
     if personal {
         for rel in ["pack/truth200.json.gz", "pack/truth200.sha256", "grader/python.exe",
                     "grader/worker.py", "video/ffmpeg.exe"] {
@@ -263,5 +281,7 @@ pub async fn install_update(app: AppHandle, version: String, on_exit: Option<boo
     ready_to_install(&app)?;
     cmd.spawn().map_err(err)?;
     app.exit(0);
-    Ok(())
+    Ok(())}
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

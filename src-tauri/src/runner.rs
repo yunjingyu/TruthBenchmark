@@ -184,7 +184,7 @@ async fn checked(mut resp: Response) -> Result<Response, String> {
     Err(api_error(status.as_u16(), &first[..first.len().min(8192)]))
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn models(url: String, key: String) -> Result<Vec<String>, String> {
     let req = auth(client()?.get(endpoint(&url, "models")?), &key);
     let resp = req
@@ -276,7 +276,7 @@ impl Drop for Reservation {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub fn cancel_request(id: String) {
     // Keep the reservation until the pending future actually drops.
     let mut state = requests();
@@ -1061,7 +1061,7 @@ async fn read_completion(
     out.output(total)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn generate(
     config: Config,
     prompt: String,
@@ -1322,7 +1322,7 @@ mod tests {
         assert!(Reservation::start("test-cancel").is_ok());
     }
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn performance_tokens(url:String,key:String,model:String,content:String)->Option<usize>{
     let mut u=endpoint(&url,"models").ok()?;
     if u.path()!="/v1/models" || !matches!(u.host_str(),Some("localhost"|"127.0.0.1"|"[::1]")) {return None}
@@ -1331,3 +1331,5 @@ pub async fn performance_tokens(url:String,key:String,model:String,content:Strin
         .json(&json!({"model":model,"content":content,"parse_special":true}))).await?;
     Some(res["tokens"].as_array()?.len())
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

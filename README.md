@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Compare model answers, accuracy and token usage on the same questions.</strong><br>
-  <sub>Windows x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>Windows x64 + Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
 </p>
 
 <p align="center">
@@ -16,6 +16,7 @@
   <a href="#install">One-line install</a> &nbsp;·&nbsp;
   <a href="#world-benchmark-rankings">Rankings</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">Comparison board</a> &nbsp;·&nbsp;
+  <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">Video export</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
@@ -40,6 +41,12 @@ Search community results by model or quantization and rank them by accuracy, spe
 </p>
 
 ## Install
+
+**[Linux x64 · installation](docs/linux.md)**
+
+Thanks to [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux) for the Linux port. Both platforms run and grade benchmarks with the same Rust engine.
+
+### Windows x64
 
 [Download the latest release](https://github.com/yunjingyu/TruthBenchmark/releases/latest) and run the setup EXE, or extract the portable ZIP and open `truth-benchmark.exe`. To choose a folder in **Command Prompt**, change the last path to a new or empty directory.
 

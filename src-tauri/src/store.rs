@@ -219,7 +219,7 @@ impl Inner {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn list_runs(db: State<'_, Db>) -> Res<Vec<Value>> {
     db.task(|s| {
         let mut runs = s.references.clone();
@@ -236,7 +236,7 @@ pub async fn list_runs(db: State<'_, Db>) -> Res<Vec<Value>> {
 
 // Projects keep ordered references to runs. Progress belongs to the run, so
 // two projects can show the same observations under different scoring modes.
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn list_projects(db: State<'_, Db>) -> Res<Vec<Value>> {
     db.task(|s| {
         let reader = lock(&s.reader)?;
@@ -314,7 +314,7 @@ fn upsert_project(s: &Inner, raw: &Value, registered: &str) -> Res<()> {
     tx.commit().map_err(err)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn save_project(
     db: State<'_, Db>,
     project: Value,
@@ -346,7 +346,7 @@ fn remove_project(writer: &mut Connection, id: &str, updated: u64) -> Res<()> {
     tx.commit().map_err(err)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn delete_project(db: State<'_, Db>, id: String, updated: u64) -> Res<()> {
     db.task(move |s| {
         let mut writer = lock(&s.writer)?;
@@ -423,17 +423,17 @@ fn all_counts(s: &Inner) -> Res<BTreeMap<String, Counts>> {
     Ok(result)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn project_counts(db: State<'_, Db>) -> Res<BTreeMap<String, Counts>> {
     db.task(all_counts).await
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn load_attempts(db: State<'_, Db>, id: String) -> Res<Vec<Value>> {
     db.task(move |s| s.attempts(&id)).await
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn load_detail(
     db: State<'_, Db>,
     id: String,
@@ -682,7 +682,7 @@ fn insert_attempt(conn: &Connection, id: &str, obs: &Value, detail: Option<Vec<u
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn save_run(db: State<'_, Db>, meta: Value, app: tauri::AppHandle) -> Res<()> {
     db.task(move |s| {
         let id = text(&meta, "id")?;
@@ -727,7 +727,7 @@ fn commit_attempt(
     tx.commit().map_err(err)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn save_attempt(
     db: State<'_, Db>,
     id: String,
@@ -809,12 +809,13 @@ fn check_file(p: &Path) -> Res<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn export_record(db: State<'_, Db>, id: String) -> Res<bool> {
+#[cfg_attr(not(target_os="linux"),tauri::command)]
+pub async fn export_record(db: State<'_, Db>, id: String, _app:tauri::AppHandle) -> Res<bool> {
     db.task(move |s| {
         let local=s.meta(&id)?;
         let meta = metadata(&local, true)?;
         let rows = shared_attempts(&s.attempts(&id)?, pack_size(&local))?;
+#[cfg(not(target_os="linux"))]
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Truth Benchmark", &["truth"])
             .set_file_name(format!("truth-{}.truth", integer(&meta, "created")?))
@@ -822,6 +823,8 @@ pub async fn export_record(db: State<'_, Db>, id: String) -> Res<bool> {
         else {
             return Ok(false);
         };
+#[cfg(target_os="linux")]
+        let path=_app.export("truth")?;
         check_file(&path)?;
         let payload = json!({"format":"truth-benchmark","version":1,"run":meta,"attempts":rows});
         let encoded = serde_json::to_vec(&payload).map_err(err)?;
@@ -833,15 +836,18 @@ pub async fn export_record(db: State<'_, Db>, id: String) -> Res<bool> {
     .await
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn import_record(db: State<'_, Db>, pack: String, app: tauri::AppHandle) -> Res<Option<String>> {
     db.task(move |s| {
+#[cfg(not(target_os="linux"))]
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Truth Benchmark", &["truth"])
             .pick_file()
         else {
             return Ok(None);
         };
+#[cfg(target_os="linux")]
+        let path=app.upload.clone().ok_or("Select a .truth file")?;
         check_file(&path)?;
         let file = read_json(&path)?;
         let mut conn = lock(&s.writer)?;
@@ -1098,3 +1104,4 @@ mod tests {
         );
     }
 }
+#[cfg(target_os="linux")] use crate::platform as tauri;

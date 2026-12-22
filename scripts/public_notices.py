@@ -1,5 +1,6 @@
 """Collect published license files for a fresh public staging tree only."""
 import json
+import sys
 import hashlib
 from pathlib import Path
 import subprocess
@@ -17,6 +18,16 @@ def notices(package: Path):
 
 
 def main():
+    linux = sys.argv[1:] == ["--linux"]
+    if linux:
+        root = ROOT / "dist-linux"
+        sections = [(ROOT / name).read_text(encoding="utf-8") for name in ("LICENSE", "NOTICE.txt")]
+    else:
+        root, sections = windows_sections()
+    collect(root, sections, linux)
+
+
+def windows_sections():
     root = ROOT / "resources"
     conf = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8-sig"))
     if conf["identifier"] != "io.bairedon.truthbench.public":
@@ -29,6 +40,11 @@ def main():
     sections = [(ROOT / "LICENSE").read_text(encoding="utf-8"), "Truth Benchmark Public\nThird-party notices for dependencies in the Windows build graph.",
                 "CPython 3.13.17 Windows embeddable package. Only the isolated Python search path was configured.",
                 (root / "bootstrap/LICENSE.txt").read_text(encoding="utf-8")]
+    sections.append((ROOT / "NOTICE.txt").read_text(encoding="utf-8"))
+    return root, sections
+
+
+def collect(root, sections, linux):
     missing = []
 
     def include_notice(title, source):
@@ -39,7 +55,7 @@ def main():
             missing.append(f"{title}\nExpected {source.name}")
 
     upstream = ROOT / "scripts" / "upstream-notices"
-    for title, filename in (
+    for title, filename in () if linux else (
         ("NSIS 3.13 including its LZMA module\n"
          "Source code: https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/", "nsis-3.13.txt"),
         ("NSIS 3.13 Modern UI 2", "nsis-modern-ui-3.13.txt"),
@@ -68,8 +84,8 @@ def main():
         add(f"{name} {info['version']}  {info.get('license', '')}\nhttps://www.npmjs.com/package/{name}", folder)
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--format-version", "1", "--locked",
-        "--filter-platform", "x86_64-pc-windows-msvc"
-    ], cwd=ROOT / "src-tauri"))
+        "--filter-platform", "x86_64-unknown-linux-gnu" if linux else "x86_64-pc-windows-msvc"
+    ], cwd=ROOT / ("linux" if linux else "src-tauri")))
     for pkg in metadata["packages"]:
         if pkg["source"]:
             name, version = pkg["name"], pkg["version"]

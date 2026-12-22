@@ -421,13 +421,13 @@ pub(crate) fn get(app: &AppHandle, hash: Option<&str>) -> Res<Value> {
     view(&pack)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn list_packs(app: AppHandle) -> Res<Vec<Value>> {
     tauri::async_runtime::spawn_blocking(move || catalog(&app, |lib| lib.list()))
         .await
         .map_err(err)?
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn select_pack(app: AppHandle, hash: String) -> Res<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         catalog(&app, |lib| {
@@ -438,15 +438,20 @@ pub async fn select_pack(app: AppHandle, hash: String) -> Res<Value> {
     .await
     .map_err(err)?
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn import_pack(app: AppHandle) -> Res<Option<Value>> {
+#[cfg(not(target_os="linux"))]
     let file = rfd::AsyncFileDialog::new()
         .add_filter("JSON / JSONL", &["json", "jsonl"])
         .pick_file()
         .await;
+#[cfg(not(target_os="linux"))]
     let Some(file) = file else {
         return Ok(None);
     };
+#[cfg(target_os="linux")]
+    let path=app.upload.clone().ok_or("Select a JSON pack")?;
+#[cfg(not(target_os="linux"))]
     let path = file.path().to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
         let incoming = parse_file(&path, "custom")?;
@@ -519,3 +524,4 @@ pub(crate) fn score(q: &Value, answer: &str) -> Res<Value> {
         "note_en":format!("{en} · {}", if correct {"pass"} else {"fail"})}),
     )
 }
+#[cfg(target_os="linux")] use crate::platform as tauri;

@@ -1,9 +1,10 @@
 //! GitHub owns the device flow and persists the credential. The WebView receives
 //! only the short-lived device code and the public account name.
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
+use std::{env, fs, io::{Read, Write}};
 use std::{
-    env, fs,
-    io::{Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -18,21 +19,29 @@ use tokio::{
 
 // Official github.com/cli/cli release. Pin the archive and extracted binary
 // separately, including on future launches. No admin rights or PATH edits.
+#[cfg(windows)]
 const URL: &str =
     "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip";
+#[cfg(windows)]
 const ZIP_SHA: &str = "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7";
+#[cfg(windows)]
 const EXE_SHA: &str = "0f91a3524706cd8dd4842ba269d972952683e5380dbf73c86330195e7a6e8cab";
+#[cfg(windows)]
 const ZIP_SIZE: usize = 15_420_133;
+#[cfg(windows)]
 const EXE_SIZE: u64 = 42_445_624;
 const DEVICE: &str = "https://github.com/login/device";
+#[cfg(windows)]
 const PREPARE: &str = "Could not prepare GitHub CLI. Check the network or install GitHub CLI.";
 const LOGIN: &str = "GitHub sign-in failed or was cancelled. Please retry.";
 static SIGN_IN: Mutex<()> = Mutex::const_new(());
 
+#[cfg(windows)]
 fn cache_path() -> Result<PathBuf, String> {
     Ok(PathBuf::from(env::var_os("LOCALAPPDATA").ok_or(PREPARE)?)
         .join("TruthBenchmark/Tools/gh-2.108.0/gh.exe"))
 }
+#[cfg(windows)]
 fn verified(path: &Path) -> bool {
     let Ok(mut file) = fs::File::open(path) else {
         return false;
@@ -54,6 +63,10 @@ fn verified(path: &Path) -> bool {
     }
 }
 pub fn gh_path() -> Result<PathBuf, String> {
+#[cfg(target_os="linux")]
+ return crate::linux_host::tool("gh");
+#[cfg(not(target_os="linux"))]
+ {
     if let Some(dir) = env::var_os("ProgramFiles") {
         let sys = PathBuf::from(dir).join("GitHub CLI/gh.exe");
         if sys.is_file() {
@@ -73,11 +86,14 @@ pub fn gh_path() -> Result<PathBuf, String> {
         Err("Connect GitHub in Settings.".into())
     }
 }
+}
+#[cfg(not(target_os="linux"))]
 fn system_tool(relative: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(env::var_os("SystemRoot").ok_or(PREPARE)?)
         .join("System32")
         .join(relative))
 }
+#[cfg(not(target_os="linux"))]
 fn extract(bytes: Vec<u8>) -> Result<PathBuf, String> {
     if bytes.len() != ZIP_SIZE || format!("{:x}", Sha256::digest(&bytes)) != ZIP_SHA {
         return Err("GitHub CLI archive verification failed.".into());
@@ -142,6 +158,9 @@ $zip.Dispose()
     }
     Ok(dest)
 }
+#[cfg(target_os="linux")]
+async fn prepare()->Result<PathBuf,String>{gh_path()}
+#[cfg(not(target_os="linux"))]
 async fn prepare() -> Result<PathBuf, String> {
     if let Ok(path) = tokio::task::spawn_blocking(gh_path)
         .await
@@ -271,11 +290,14 @@ async fn authorize(app: &tauri::AppHandle, path: &Path) -> Result<(), String> {
             app.emit_to("main", "community-login-code", code)
                 .map_err(|_| LOGIN)?;
             shown = true;
-            let mut browser = hidden(&system_tool("rundll32.exe")?);
+#[cfg(target_os="linux")]
+            let _=Command::new("xdg-open").arg(DEVICE).spawn();
+#[cfg(not(target_os="linux"))]
+            {let mut browser = hidden(&system_tool("rundll32.exe")?);
             browser
                 .kill_on_drop(false)
                 .args(["url.dll,FileProtocolHandler", DEVICE]);
-            let _ = browser.spawn();
+            let _ = browser.spawn();}
         }
     }
     if !child.wait().await.map_err(|_| LOGIN)?.success() {
@@ -283,7 +305,7 @@ async fn authorize(app: &tauri::AppHandle, path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_login(app: tauri::AppHandle) -> Result<String, String> {
     let _guard = SIGN_IN
         .try_lock()
@@ -329,8 +351,11 @@ mod tests {
         assert!(account_info("x-oauth-scopes: public_repo\n\nexample").is_none());
         assert!(account_info("{\"message\":\"unauthorized\"}").is_none());
     }
+    #[cfg(windows)]
     #[test]
     fn invalid_archive_is_rejected_before_install() {
         assert!(extract(vec![]).is_err());
     }
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

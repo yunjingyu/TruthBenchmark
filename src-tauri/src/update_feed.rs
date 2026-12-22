@@ -88,7 +88,7 @@ impl Feed {
             .map_err(|_| "Release signature verification failed")?;
         let f: Feed = serde_json::from_slice(&data).map_err(|_| "Invalid signed release")?;
         if f.format != 1
-            || f.platform != "windows-x64"
+            || f.platform != (if cfg!(target_os="linux"){"linux-x64"}else{"windows-x64"})
             || format!("https://github.com/{}", f.repository) != repo()?
         {
             return Err("Wrong release target".into());
@@ -115,6 +115,7 @@ impl Feed {
         }
     }
     pub fn filename(&self, portable: bool) -> String {
+        if cfg!(target_os="linux"){return format!("Truth-Benchmark-{}-linux-x64",self.version)}
         format!(
             "Truth-Benchmark-{}-windows-x64-{}",
             self.version,

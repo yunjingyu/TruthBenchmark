@@ -259,8 +259,8 @@ async fn machine(port: u16, perf: bool) -> Option<Value> {
     serde_json::from_slice(&o.stdout).ok()
 }
 #[cfg(not(windows))]
-async fn machine(_: u16, _: bool) -> Option<Value> {
-    None
+async fn machine(port: u16, _: bool) -> Option<Value> {
+    crate::linux_host::info(&port.to_string()).await.ok()
 }
 
 fn flag<'a>(app: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -282,6 +282,8 @@ fn select_app<'a>(host: &'a Value, model: &str, count: usize, props: &Value) -> 
             continue;
         }
         let same = path.zip(f).map(|(x, y)| {
+            #[cfg(target_os="linux")]
+            if x.starts_with('/') || y.starts_with('/') { return Path::new(x)==Path::new(y); }
             x.replace('/', "\\")
                 .eq_ignore_ascii_case(&y.replace('/', "\\"))
         });
@@ -452,6 +454,14 @@ fn hardware(host: &Value, app: &Value, entry: &Value) -> Option<Value> {
 }
 fn disk_file(value: &str) -> Option<PathBuf> {
     let path = PathBuf::from(value);
+    #[cfg(target_os="linux")]
+    {
+        if !path.is_absolute() || path.starts_with("/dev") || path.starts_with("/proc")
+            || path.starts_with("/sys") || !path.metadata().is_ok_and(|m| m.is_file() || m.is_dir()) {
+            return None;
+        }
+    }
+    #[cfg(windows)]
     if !path.is_absolute()
         || !value.as_bytes().first()?.is_ascii_alphabetic()
         || !value[1..].starts_with(':')
@@ -482,9 +492,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path, perf:bool) {
     }
     if let Some(bin) = a["bin"].as_str().and_then(disk_file) {
         if !perf && community::enabled()
-            && bin
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+            && (cfg!(target_os="linux") || bin.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
         {
             if let Ok(fp) = community::fingerprint(root, vec![bin]) {
                 p["binary"] = fp
@@ -492,7 +500,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path, perf:bool) {
         }
     }
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_discover(
     app: tauri::AppHandle,
     url: String,
@@ -505,7 +513,7 @@ pub async fn community_discover(
     discover(app,url,key,model,false).await
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn performance_discover(app:tauri::AppHandle,url:String,key:String,model:String)->Result<Value,String>{
     discover(app,url,key,model,true).await
 }
@@ -679,7 +687,7 @@ mod tests {
     }
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn local_openai_models() -> Result<Value,String> {
     #[cfg(windows)]
     {
@@ -693,5 +701,7 @@ pub async fn local_openai_models() -> Result<Value,String> {
         serde_json::from_slice(&out.stdout).map_err(|e|e.to_string())
     }
     #[cfg(not(windows))]
-    Err("Local API discovery requires Windows".into())
+    crate::linux_host::info("models").await
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

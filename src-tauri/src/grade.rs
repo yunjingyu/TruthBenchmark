@@ -17,12 +17,14 @@ struct Process {
 }
 impl Process {
     fn new(dir: &PathBuf) -> Result<Self> {
-        let mut cmd = Command::new(dir.join("python.exe"));
+        let mut cmd = Command::new(dir.join(if cfg!(target_os="linux"){"venv/bin/python"}else{"python.exe"}));
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
         let mut child = cmd
             .current_dir(dir)
-            .args(["-I", "-u", "worker.py"])
+            .args(if cfg!(target_os="linux") {
+                &["-I", "-u", "-c", "import sys,runpy,os;sys.path.insert(0,os.getcwd());runpy.run_path('worker.py',run_name='__main__')"][..]
+            } else { &["-I", "-u", "worker.py"][..] })
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -61,7 +63,7 @@ pub struct Grader {
     pub(crate) packs: crate::pack::Library,
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn get_pack(
     app: tauri::AppHandle,
     _state: State<'_, Grader>,
@@ -77,7 +79,7 @@ enum Grade {
     Worker(Vec<u8>),
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn grade_answer(
     app: tauri::AppHandle,
     state: State<'_, Grader>,
@@ -116,3 +118,4 @@ pub async fn grade_answer(
     }
     res
 }
+#[cfg(target_os="linux")] use crate::platform as tauri;

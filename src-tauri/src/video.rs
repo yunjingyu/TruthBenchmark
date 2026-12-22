@@ -15,13 +15,15 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[cfg(target_os="linux")]const FFMPEG_SHA256:&str="e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99";
+#[cfg(not(target_os="linux"))]
 const FFMPEG_SHA256: &str = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec";
 const DEFAULT_FRAMES: usize = 1200;
 
 #[derive(Default)]
 pub struct VideoState {
     pub(crate) folder: Mutex<Option<PathBuf>>,
-    completed: Mutex<Vec<PathBuf>>,
+    pub(crate) completed: Mutex<Vec<PathBuf>>,
     approved: Mutex<Option<PathBuf>>,
     job: AsyncMutex<Option<Export>>,
 }
@@ -58,6 +60,9 @@ pub fn approve_path(app: &AppHandle, path: PathBuf) -> Result<(), String> {
 }
 
 fn pinned_encoder(app: &AppHandle) -> Result<PathBuf, String> {
+#[cfg(target_os="linux")]
+    return Ok(app.app_local_data_dir()?.join("video/ffmpeg"));
+#[cfg(not(target_os="linux"))]
     if crate::bootstrap::public(app) {
         Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?
             .join("video").join("ffmpeg.exe"))
@@ -68,7 +73,7 @@ fn pinned_encoder(app: &AppHandle) -> Result<PathBuf, String> {
 
 static INSTALLING: AsyncMutex<()> = AsyncMutex::const_new(());
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn encoder_status(app: AppHandle) -> Result<String, String> {
     let pinned = pinned_encoder(&app)?;
     let public = crate::bootstrap::public(&app);
@@ -84,6 +89,15 @@ pub async fn encoder_status(app: AppHandle) -> Result<String, String> {
 }
 
 // An explicit user action. Paths, script and arguments belong to the app.
+#[cfg(target_os="linux")]
+pub async fn prepare_encoder(app:AppHandle)->Result<(),String>{
+ let _guard=INSTALLING.try_lock().map_err(|_|"Installing FFmpeg")?;
+ let dir=app.path().app_local_data_dir()?.join("video");
+ let status=Command::new("python3").args(["-I","-B"]).arg(crate::resource(&app,"web/encoder.py")).arg(&dir).status().await.map_err(|e|e.to_string())?;
+ if !status.success(){return Err("Install ffmpeg with libx264 or install uv and retry".into())}
+ Ok(())
+}
+#[cfg(not(target_os="linux"))]
 #[tauri::command]
 pub async fn prepare_encoder(app: AppHandle) -> Result<(), String> {
     if !crate::bootstrap::public(&app) { return Err("Public build only".into()); }
@@ -115,7 +129,7 @@ fn verify_encoder(path: PathBuf) -> Result<PathBuf, String> {
             let path_env = std::env::var_os("PATH").unwrap_or_default();
             let exe = std::env::split_paths(&path_env)
                 .filter(|dir| dir.is_absolute())
-                .map(|dir| dir.join("ffmpeg.exe"))
+                .map(|dir| dir.join(if cfg!(target_os="linux"){"ffmpeg"}else{"ffmpeg.exe"}))
                 .find(|exe| exe.is_file());
             return exe.ok_or_else(|| "FFMPEG_MISSING".to_owned());
         }
@@ -139,7 +153,7 @@ fn verify_encoder(path: PathBuf) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn video_start(
     app: AppHandle,
     state: State<'_, VideoState>,
@@ -193,7 +207,7 @@ pub async fn video_start(
     Ok(id)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn video_frame(state: State<'_, VideoState>, request: Request<'_>) -> Result<(), String> {
     let headers = request.headers();
     let id = headers.get("x-export").and_then(|v| v.to_str().ok()).ok_or("Missing export ID")?;
@@ -216,7 +230,7 @@ pub async fn video_frame(state: State<'_, VideoState>, request: Request<'_>) -> 
     Ok(())
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn video_finish(state: State<'_, VideoState>, id: String) -> Result<u64, String> {
     let mut slot = state.job.lock().await;
     let job = slot.as_mut().filter(|j| j.id == id).ok_or("Unknown export")?;
@@ -240,7 +254,7 @@ pub async fn video_finish(state: State<'_, VideoState>, id: String) -> Result<u6
     Ok(bytes)
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn video_cancel(state: State<'_, VideoState>, id: String) -> Result<(), String> {
     let mut slot = state.job.lock().await;
     if slot.as_ref().is_some_and(|j| j.id == id) {
@@ -253,20 +267,29 @@ pub async fn video_cancel(state: State<'_, VideoState>, id: String) -> Result<()
     }
     Ok(())
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn choose_video_folder(state: State<'_, VideoState>) -> Result<Option<String>, String> {
+#[cfg(not(target_os="linux"))]
     let Some(file) = rfd::AsyncFileDialog::new().pick_folder().await else { return Ok(None) };
+#[cfg(target_os="linux")]
+    let Some(folder)=crate::linux_host::choose(true,true).await?.into_iter().next() else{return Ok(None)};
+#[cfg(not(target_os="linux"))]
     let folder = file.path().to_path_buf();
     *state.folder.lock().map_err(|_| "Folder unavailable")? = Some(folder.clone());
     Ok(Some(folder.to_string_lossy().into_owned()))
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub fn open_video_folder(state: State<'_, VideoState>, path: String) -> Result<(), String> {
     let completed = state.completed.lock().map_err(|_| "Export unavailable")?;
     let folder = completed.iter().find(|p| p.to_string_lossy() == path)
         .and_then(|p| p.parent()).filter(|p| p.is_dir()).ok_or("Export folder unavailable")?;
+#[cfg(target_os="linux")]
+    let explorer = crate::linux_host::tool("xdg-open")?;
+#[cfg(not(target_os="linux"))]
     let explorer = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows unavailable")?).join("explorer.exe");
     std::process::Command::new(explorer).arg(folder).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

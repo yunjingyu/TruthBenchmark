@@ -1,11 +1,12 @@
 {
   "name": "truth-benchmark",
-  "version": "1.4.13",
+  "version": "1.5.0",
   "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "build:linux": "tsc --noEmit && vite build --config vite.linux.ts",
     "dev": "vite",
     "tauri": "tauri"
   },

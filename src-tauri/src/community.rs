@@ -30,7 +30,7 @@ fn stamp(p: &std::path::Path, m: &fs::Metadata) -> Result<String, String> {
         Sha256::digest(format!("{:?}:{}:{}", p, m.len(), ns).as_bytes())
     ))
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_unchanged(app: tauri::AppHandle, sha: String) -> Result<bool, String> {
     if !hex(&sha, 64) {
         return Err("Invalid file ID".into());
@@ -104,11 +104,11 @@ fn answer_files(extra: &str) -> Result<serde_json::Map<String, Value>, String> {
 fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub fn community_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::SeqCst)
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_github(action: String, payload: Value) -> R {
     tauri::async_runtime::spawn_blocking(move||{
  if action=="account"{return Ok(gh("GET","user",Value::Null)?["login"].clone())}
@@ -168,7 +168,7 @@ pub async fn community_github(action: String, payload: Value) -> R {
  }
  }).await.map_err(|_|"GitHub client failed")?
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_read(resource: String) -> R {
     let url = if resource == "performance_base" {
         "https://raw.githubusercontent.com/yunjingyu/TruthBenchmark-Results/main/site/performance.json".to_string()
@@ -205,9 +205,11 @@ pub async fn community_read(resource: String) -> R {
     }
     serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON".into())
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
+#[cfg(not(target_os="linux"))]
     let dialog = rfd::AsyncFileDialog::new();
+#[cfg(not(target_os="linux"))]
     let paths = if engine {
         dialog
             .add_filter("Engine", &["exe", "dll"])
@@ -233,6 +235,7 @@ pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
             .pick_files()
             .await
     };
+#[cfg(not(target_os="linux"))]
     let Some(list) = paths else {
         return Ok(Value::Null);
     };
@@ -241,6 +244,11 @@ pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
         .app_local_data_dir()
         .map_err(|_| "Storage")?
         .join("fingerprints");
+#[cfg(target_os="linux")]
+    let paths=crate::linux_host::choose(engine,false).await?;
+    #[cfg(target_os="linux")]
+    if paths.is_empty(){return Ok(Value::Null);}
+#[cfg(not(target_os="linux"))]
     let paths = list.iter().map(|h| h.path().to_owned()).collect();
     tauri::async_runtime::spawn_blocking(move || fingerprint(&root, paths))
         .await.map_err(|_|"Hash failed")?
@@ -295,8 +303,12 @@ pub fn fingerprint(root: &std::path::Path, paths: Vec<PathBuf>) -> R {
         .map_err(|_| "File index")?;
         Ok(json!({"sha":sha,"bytes":total,"parts":parts.len()}))
 }
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_hardware() -> R {
+#[cfg(target_os="linux")]
+ return crate::linux_host::info("hardware").await;
+#[cfg(not(target_os="linux"))]
+
     tauri::async_runtime::spawn_blocking(||{
  let root=PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows required")?).join("System32");
  let o=hidden(&mut Command::new(root.join("WindowsPowerShell/v1.0/powershell.exe"))).args(["-NoProfile","-NonInteractive","-Command",r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8;@{cpu=(Get-CimInstance Win32_Processor|Select-Object -First 1).Name;ram=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;os=(Get-CimInstance Win32_OperatingSystem).Caption;gpu=@(Get-CimInstance Win32_VideoController|ForEach-Object {$_.Name})}|ConvertTo-Json -Compress"#]).output().map_err(|_|"Hardware query failed")?;
@@ -328,7 +340,7 @@ fn performance_issues(login:&str)->R {
     Ok(Value::Array(out))
 }
 
-#[tauri::command]
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn performance_share(login:String,action:String,id:String,row:Value,number:u64)->R{
     tauri::async_runtime::spawn_blocking(move||{
         let me=gh("GET","user",Value::Null)?;
@@ -362,3 +374,5 @@ pub async fn performance_share(login:String,action:String,id:String,row:Value,nu
         Ok(issue["number"].clone())
     }).await.map_err(|_|"Performance sharing failed")?
 }
+
+#[cfg(target_os="linux")] use crate::platform as tauri;

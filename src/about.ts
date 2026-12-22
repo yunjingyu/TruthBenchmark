@@ -4,6 +4,8 @@ import {version} from '../package.json'
 import {dialog,esc,icon,mark,t,$} from './ui'
 import {refreshUpdates} from './updates'
 
+export const linuxHost=!('__TAURI_INTERNALS__' in window)
+export const platformName=linuxHost?'Linux x64':'Windows x64'
 export const footer=()=>'<button id="updateBadge" class="tiny" hidden></button><button id="aboutApp" class="tiny bare">'+esc(product.copyright)+' · v'+esc(version)+' · '+t('업데이트','Updates')+' '+icon('BookOpen',14)+'</button>'
 
 export function aboutApp(){
@@ -12,10 +14,11 @@ export function aboutApp(){
  dialog(t('프로그램 정보','About'),`<div class="padded stack">
   <div class="flow"><div class="brand">${mark} Truth Benchmark</div><b class="accent">v${esc(version)}</b></div>
   <section id="appUpdates" class="box" hidden></section>
-  <div class="box"><div class="sectionHead">${esc(product.copyright)}<small id="edition">Windows x64</small></div>
+  <div class="box"><div class="sectionHead">${esc(product.copyright)}<small id="edition">${platformName}</small></div>
   <p class="note">${t('프로젝트와 답변은 이 PC에 저장합니다. 실행할 때 선택한 서버로 문항을 보냅니다.','Projects and answers are stored locally. Running a benchmark sends questions to your selected server.')}</p>
   <p class="note" id="dataFolder"></p></div>
   ${configured?'<div class="flow"><code>'+esc(github)+'</code><button id="repoCopy" class="tiny">'+icon('Copy',14)+' GitHub '+t('주소 복사','URL')+'</button></div>':''}
+  <p class="note">Linux · <a href="https://github.com/AstroMao/TruthBenchmark/tree/web-linux" target="_blank" rel="noopener noreferrer">AstroMao</a> · MIT</p>
   <details><summary>${t('구성 요소와 저작권','Components and notices')}</summary><pre class="qa open" id="notices"></pre></details>
  </div>`)
  const edition=$('#edition'),data=$('#dataFolder'),notices=$('#notices')
@@ -25,8 +28,8 @@ export function aboutApp(){
   try{await navigator.clipboard.writeText(github);b.textContent=t('복사됨','Copied')}catch{b.textContent=t('주소를 직접 복사하세요','Select the URL to copy')}
  }
  void invoke<boolean>('public_build').then(pub=>{
-   edition.textContent=(pub?'Public':'Local')+' · Windows x64'
-   data.textContent='%LOCALAPPDATA%\\io.bairedon.truthbench'+(pub?'.public':'')
+   edition.textContent=(pub?'Public':'Local')+' · '+platformName
+   data.textContent=linuxHost?'$XDG_DATA_HOME/io.bairedon.truthbench.public':'%LOCALAPPDATA%\\io.bairedon.truthbench'+(pub?'.public':'')
  })
  notices.closest('details')!.ontoggle=()=>{
   if(notices.textContent)return

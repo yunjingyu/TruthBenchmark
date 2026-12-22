@@ -11,6 +11,7 @@ import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    "linux/Cargo.toml", "linux/Cargo.lock", "vite.linux.ts", "scripts/package_linux.py", "docs/linux.md", "build-linux.sh",
     "src/community/arena.png", "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",
     "assets/comparison.png", "assets/setup.png", "assets/project.png", "assets/connect.png",
     "LICENSE", "CONTRIBUTING.md", ".github/pull_request_template.md", "SECURITY.md",
@@ -22,9 +23,9 @@ FILES = (
     "scripts/prepare_video.py", "scripts/public_notices.py", "scripts/prepare_grader.py", "scripts/topics.json", "scripts/lcb-index.json",
     "scripts/bootstrap.py", "grader/worker.py", "grader/isolate.py", "grader/wasi_runner.py",
     "grader/fetch_lcb.py", "grader/fetch_gpqa.py", "scripts/public-readme.md",
-    "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml",
+    "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml", ".github/workflows/public-linux.yml",
 )
-CODE = ("scripts/upstream-notices/*.txt", "src/*.ts", "src/*.css", "src/community/*.mjs", "src/community/*.css", "src-tauri/src/*.rs", "src-tauri/src/local_openai.ps1", "src-tauri/capabilities/*.json")
+CODE = ("linux/*.rs", "web/*.py", "web/shim/*.js", "scripts/upstream-notices/*.txt", "src/*.ts", "src/*.css", "src/community/*.mjs", "src/community/*.css", "src-tauri/src/*.rs", "src-tauri/src/local_openai.ps1", "src-tauri/capabilities/*.json")
 
 
 def source_file(path: Path) -> Path:

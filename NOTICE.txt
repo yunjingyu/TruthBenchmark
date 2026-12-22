@@ -6,3 +6,10 @@ Third-party software, benchmark questions and datasets retain their respective
 copyrights and terms. See docs/distribution.md and the packaged
 resources/THIRD-PARTY-NOTICES.txt for attribution and source links.
 Truth Benchmark is distributed under the MIT License. See LICENSE.
+
+Linux support
+Copyright (c) 2026 AstroMao. MIT license (see LICENSE).
+Linux grading setup, WASI process isolation, Vite configuration and browser
+bridge adapted from AstroMao's web-linux contribution at
+https://github.com/AstroMao/TruthBenchmark/commit/c4898438e0d520253173cf3a3bbfef2ecde927a6
+The browser now calls the shared Rust engine over a local HTTP connection.

@@ -5,7 +5,8 @@ import {$,dialog,esc,icon,ko,language,workspaceTabs,modal,modeHelp,t,toast} from
 import {removeProjectProfiles} from './profiles'
 import {pickProjectTokens} from './projectTokens'
 import {communitySettings} from './community'
-import {footer,aboutApp} from './about'
+import {getCurrentWindow} from '@tauri-apps/api/window'
+import {footer,aboutApp,platformName,linuxHost} from './about'
 import {refreshUpdates} from './updates'
 import './hub.css'
 
@@ -185,11 +186,17 @@ export class Hub {
     <select id="order" aria-label="${t('정렬','Order')}"><option value="date">${t('최근 변경순','Recently updated')}</option><option value="name">${t('이름순','Name')}</option></select></div></div>
     <div class="hubGrid columnTitle"><span>${t('프로젝트 이름','Project name')}</span><span>${t('평가 모드','Mode')}</span><span>${t('진행률','Progress')}</span><span>${t('마지막 변경','Last updated')}</span><span></span></div>
     <div id="rows"></div></section></main>
-   <footer class="appFoot"><span>${icon('MonitorPlay',15)} Windows x64</span><span>${this.packs.length} ${t('문제집','packs')}</span>${footer()}</footer>`
+   <footer class="appFoot"><span>${icon('MonitorPlay',15)} ${platformName}</span><span>${this.packs.length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
   $('#hubGuide').onclick=()=>guide()
   $('#hubPerf').onclick=this.onPerf
   $('#hubRanks').onclick=this.onRanks
+  if(linuxHost){
+   const exit=document.createElement('button')
+   exit.className='tiny';exit.textContent=t('종료','Quit')
+   exit.onclick=()=>void getCurrentWindow().close()
+   $('#aboutApp').parentElement!.append(exit)
+  }
   $('#aboutApp').onclick=aboutApp
   $('#updateBadge').onclick=aboutApp
   refreshUpdates()
