@@ -1,1 +1,2 @@
 src-tauri/src/challenge.json -text
+scripts/cacert.pem -text

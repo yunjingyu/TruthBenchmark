@@ -6,11 +6,13 @@ import uuid
 import zipfile
 
 from prepare_icon import icon
+from setup_ca import verified_bundle
 from prepare_grader import install_embed
 import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    ".gitattributes",
     "src-tauri/src/challenge.json",
     "linux/Cargo.toml", "linux/Cargo.lock", "vite.linux.ts", "scripts/package_linux.py", "docs/linux.md", "build-linux.sh",
     "src/community/arena.png", "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",
@@ -22,7 +24,7 @@ FILES = (
     "tsconfig.json", "src-tauri/build.rs", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock",
     "scripts/build.ps1", "scripts/prepare_public.py", "scripts/prepare_icon.py",
     "scripts/prepare_video.py", "scripts/public_notices.py", "scripts/prepare_grader.py", "scripts/topics.json", "scripts/lcb-index.json",
-    "scripts/bootstrap.py", "grader/worker.py", "grader/isolate.py", "grader/wasi_runner.py",
+    "scripts/cacert.pem", "scripts/setup_ca.py", "scripts/bootstrap.py", "grader/worker.py", "grader/isolate.py", "grader/wasi_runner.py",
     "grader/fetch_lcb.py", "grader/fetch_gpqa.py", "scripts/public-readme.md",
     "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml", ".github/workflows/public-linux.yml",
 )
@@ -54,19 +56,22 @@ def main():
     (dest / "src-tauri/tauri.conf.json").write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
     shutil.copyfile(dest / "scripts/public-readme.md", dest / "README.md")
 
+    verified_bundle(dest / "scripts")
     # Snapshot source before fetching dependencies or generating any install resources.
     source = sorted(p for p in dest.rglob("*") if p.is_file())
     with zipfile.ZipFile(dest / "Truth-Benchmark-public-source.zip", "x", zipfile.ZIP_DEFLATED) as archive:
         for f in source:
             archive.write(f, f.relative_to(dest).as_posix())
 
-    # Only the verified Python embed, our source and public ID metadata go into the installer.
+    # Package setup dependencies and public ID metadata without any local run data.
     boot = dest / "resources/bootstrap"
     boot.mkdir(parents=True)
     files = install_embed(boot)
     for name in FILES:
-        if name.startswith("grader/") or name in ("scripts/bootstrap.py", "scripts/prepare_grader.py", "scripts/prepare_video.py",
-                                                 "scripts/topics.json", "scripts/lcb-index.json"):
+        if name.startswith("grader/") or name in (
+            "scripts/cacert.pem", "scripts/setup_ca.py", "scripts/bootstrap.py",
+            "scripts/prepare_grader.py", "scripts/prepare_video.py", "scripts/topics.json", "scripts/lcb-index.json",
+        ):
             f = dest / name
             shutil.copyfile(f, boot / f.name)
             files.add(f.name)

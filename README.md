@@ -33,6 +33,14 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.4 · Windows first-run certificate fix
+
+On some Windows PCs, setup stopped with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` while downloading Truth 200. We reproduced this in 1.5.3 by isolating the embedded Python process from Windows certificate stores. With the usual system roots available, setup succeeded on the same PC.
+
+Windows setup now ships a pinned [Mozilla CA bundle from curl](https://curl.se/docs/caextract.html) and checks its SHA-256 before use. It supplements Windows certificates only in the setup process. Explicit `SSL_CERT_FILE` or `SSL_CERT_DIR` settings take precedence. Certificate and hostname checks stay enabled. First-time setup still needs internet access.
+
+Thanks to [@jeffscrum](https://github.com/yunjingyu/TruthBenchmark/issues/1) for reporting the error and [@yanir99](https://github.com/yunjingyu/TruthBenchmark/issues/1#issuecomment-7971916816) for finding and testing the workaround.
+
 ## 1.5.3 · Publish or withdraw in one confirmation
 
 Select **Publish** or the world rank beside a saved Truth 200 or Truth Challenge 150 run. With GitHub connected, choose **Confirm** or **Cancel**. Saved settings and scores are read automatically, including the original `max` reasoning effort. No model form is required. Answer text stays private by default. Withdrawing a result leaves the Gist and your local run intact.

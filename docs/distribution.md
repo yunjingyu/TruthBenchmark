@@ -21,3 +21,9 @@
 - 공개 설치 파일은 [Windows 내장 CPython](https://docs.python.org/3.13/license.html) 3.13.17과 준비 스크립트, 제목·식별자·검증 정보를 포함합니다. `THIRD-PARTY-NOTICES.txt`의 Python·Rust·화면 구성 요소 고지와 `notice-review.txt`가 있다면 그 목록을 배포 전에 확인하세요.
 - 최초 준비 시 GitHub와 PyPI 등에서 [WASI Python](https://github.com/brettcannon/cpython-wasi-build/releases/tag/v3.13.17), Wasmtime, IFEval 채점 모듈, NLTK 영어 문장 분리 자료를 받습니다. 원본 AIME를 읽을 때 DuckDB도 받습니다. [다운로드 버전과 해시](../scripts/prepare_grader.py) · [문제집 구성](../scripts/bootstrap.py)
 - 공개판은 MP4 저장용 FFmpeg를 포함하지 않습니다. 사용자가 앱에서 원본을 선택해 받거나 PATH의 libx264 지원 FFmpeg를 사용합니다. [설치 및 출시 준비](release.md) 개인판에는 FFmpeg와 과거 기록이 들어갈 수 있습니다. 개인판을 배포하려면 문항과 채점 자료의 허용 범위 외에 [GPLv3 제6조](https://www.gnu.org/licenses/gpl-3.0.html#section6)에 따른 정확한 FFmpeg 빌드의 대응 소스 제공도 검토해야 합니다.
+
+## Windows 최초 설치와 인증서 검증 (1.5.4)
+
+공개판의 설치용 Python은 Windows 기본 인증서와 함께 [curl이 배포하는 Mozilla CA 묶음](https://curl.se/docs/caextract.html)을 사용합니다. 2026-12-03판의 원본은 [cacert.pem](../scripts/cacert.pem)입니다. 패키징할 때와 최초 설치에서 사용하기 전에 [고정한 SHA-256](../scripts/setup_ca.py)과 비교합니다. 버전 갱신 시 curl이 게시한 해당 날짜의 해시를 확인하고 원본, 해시, 배포 고지를 함께 갱신합니다.
+
+이미 설정된 SSL_CERT_FILE 또는 SSL_CERT_DIR가 있으면 그대로 사용합니다. 시스템 인증서와 영구 환경 변수는 변경하지 않습니다. 사내 프록시의 자체 인증서가 필요하면 관리자에게 신뢰 설정을 확인하세요. 최초 준비에는 인터넷 연결이 필요합니다.

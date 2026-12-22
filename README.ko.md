@@ -33,6 +33,14 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.5.4 · Windows 최초 설치 인증서 오류 수정
+
+일부 Windows 환경에서 Truth 200을 받다가 `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` 오류로 설치가 중단됐습니다. 1.5.3에서 내장 Python이 Windows 인증서 저장소를 읽지 못하게 했을 때 같은 오류가 발생했습니다. 같은 PC에서 기본 인증서를 정상적으로 읽을 때는 설치가 완료됐습니다.
+
+이제 설치 프로그램에 [curl이 배포하는 Mozilla 인증서 묶음](https://curl.se/docs/caextract.html)을 포함하고 사용 전에 SHA-256을 확인합니다. 설치용 Python에서만 Windows 기본 인증서를 보완합니다. 기존 `SSL_CERT_FILE` 또는 `SSL_CERT_DIR` 설정을 우선하며 인증서와 호스트 이름 검증을 유지합니다. 최초 설치에는 인터넷 연결이 필요합니다.
+
+처음 제보해 주신 [@jeffscrum](https://github.com/yunjingyu/TruthBenchmark/issues/1) 님과 해결 방법을 찾아 직접 검증해 주신 [@yanir99](https://github.com/yunjingyu/TruthBenchmark/issues/1#issuecomment-7971916816) 님께 감사드립니다.
+
 ## 1.5.3 · 월드 랭킹 등록과 내리기 간소화
 
 프로젝트에서 **랭킹 등록** 또는 **월드 순위**를 누르세요. GitHub가 연결돼 있으면 **확인**과 **취소**만 표시됩니다. Truth 200과 Truth Challenge 150의 모델명, 앱 버전, 실행 설정, 문항별 결과를 저장 기록에서 읽습니다. 추론 강도 `max`도 그대로 지원합니다. 답변 원문은 기본 비공개이며 순위에서 내려도 공개 Gist와 로컬 기록은 유지됩니다.

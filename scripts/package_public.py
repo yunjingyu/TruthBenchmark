@@ -59,7 +59,8 @@ def checked_sources():
 
 def public_resources():
     manifest = json.loads(ordinary(STAGE / "resource-manifest.json").read_text(encoding="utf-8"))
-    if "bootstrap/bootstrap.py" not in manifest or "bootstrap/python.exe" not in manifest:
+    if not {"bootstrap/bootstrap.py", "bootstrap/python.exe", "bootstrap/setup_ca.py",
+            "bootstrap/cacert.pem"}.issubset(manifest):
         raise ValueError("Missing bootstrap runtime")
     if any(not re.fullmatch(r"bootstrap/[A-Za-z0-9_][A-Za-z0-9_.-]*", name)
            or "ffmpeg" in name.lower() for name in manifest):

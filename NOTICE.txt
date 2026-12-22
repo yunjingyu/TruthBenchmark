@@ -34,3 +34,9 @@ their own terms. The application MIT license is not a license to their data.
   https://opendatacommons.org/licenses/by/1-0/
   Underlying material remains subject to its original terms, including
   upstream datasets cited there such as https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro.
+
+scripts/cacert.pem is the unmodified Mozilla CA bundle converted by curl,
+distributed under the Mozilla Public License 2.0. The same file ships as
+resources/bootstrap/cacert.pem on Windows.
+Source: https://curl.se/ca/cacert-2026-12-03.pem
+License: https://www.mozilla.org/MPL/2.0/

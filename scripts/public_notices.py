@@ -56,6 +56,9 @@ def collect(root, sections, linux):
 
     upstream = ROOT / "scripts" / "upstream-notices"
     for title, filename in () if linux else (
+        ("Mozilla public CA certificates (MPL 2.0), converted to PEM by curl.\n"
+         "Unmodified source: https://curl.se/ca/cacert-2026-12-03.pem\n"
+         "Included as resources/bootstrap/cacert.pem.", "mozilla-mpl-2.0.txt"),
         ("NSIS 3.13 including its LZMA module\n"
          "Source code: https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/", "nsis-3.13.txt"),
         ("NSIS 3.13 Modern UI 2", "nsis-modern-ui-3.13.txt"),

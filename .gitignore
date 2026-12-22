@@ -25,6 +25,7 @@ problems-public.json
 race-topics.*.txt
 *.json.gz
 *.pem
+!/scripts/cacert.pem
 *.pfx
 *.p12
 

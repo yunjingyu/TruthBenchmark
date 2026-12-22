@@ -14,6 +14,7 @@ import zipfile
 from io import BytesIO
 
 import prepare_grader as runtime
+from setup_ca import configure_downloads
 from fetch_gpqa import fetch_gpqa
 from fetch_lcb import fetch_lcb
 
@@ -164,7 +165,7 @@ def ensure_grader(work):
     if (not marker.is_file() or marker.read_text("ascii") != version or
             not all((dest / n).is_file() for n in REQUIRED)):
         for file in HERE.iterdir():
-            if file.is_file() and (file.name in WORKERS or file.suffix not in (".py", ".json")):
+            if file.is_file() and (file.name in WORKERS or file.suffix not in (".py", ".json", ".pem")):
                 shutil.copyfile(file, dest / file.name)
         with ThreadPoolExecutor(max_workers=5) as pool:
             jobs = [pool.submit(runtime.install_runtime, False)]
@@ -178,6 +179,7 @@ def ensure_grader(work):
 
 
 def main():
+    configure_downloads()
     work = Path(sys.argv[1]).resolve()
     work.mkdir(exist_ok=True, parents=True)
     original = Path(sys.argv[2]) if len(sys.argv) > 2 else None
