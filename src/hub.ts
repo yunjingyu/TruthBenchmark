@@ -87,7 +87,7 @@ export class Hub {
   const id=p.id,updated=p.updated
   dialog(t('프로젝트 삭제','Delete project'),`<section class="padded stack removeProject">
    <strong>${esc(p.name)}</strong>
-   <p>${t('프로젝트와 이 프로젝트의 서버 연결을 삭제할까요?','Delete this project and its server profiles?')}</p>
+   <p>${t('프로젝트를 삭제할까요? 공유 서버는 유지됩니다.','Delete this project? Shared servers will remain.')}</p>
    <p class="note">${t('실행 기록과 답변은 그대로 남습니다. 다른 프로젝트에도 영향을 주지 않습니다.','Saved runs, answers, and other projects will be kept.')}</p>
    <div role="alert" class="errorMsg" id="deleteError" hidden></div>
    <div class="row end">

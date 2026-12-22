@@ -175,7 +175,7 @@ export function useRankingSettings(r:PublishedResult['record']){
  modal().close()
  toast(t('다음 Truth 200 새 실행에 적용 · 서버와 모델을 선택하세요.','Applied to the next new Truth 200 setup. Choose your server and model.'))
 }
-export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>boolean)=>Promise<void>,previous?:HTMLElement){
+export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>boolean)=>Promise<void>,previous?:HTMLElement,performanceFirst=false){
  dialog(t('커뮤니티 랭킹','Community rankings'),'<div class="padded" id="communityRanks"></div>','rankDialog')
  const head=$('.rankDialog .dialogHead h2')
  head.insertAdjacentHTML('beforebegin','<div class="rkBrand"><i class="mark"><b></b><b></b><b></b></i>Truth Benchmark</div>')
@@ -196,6 +196,7 @@ export function communityRanks(openBoard:(entries:PublishedResult[],valid:()=>bo
    catch{loaded=false;perf.textContent=t('성능 기록을 불러오지 못했습니다.','Unable to load performance records.')}
   }
  }
+ if(performanceFirst)switcher.click()
  if(previous){$('#communityRanks').replaceWith(previous);return}
  void rankings($('#communityRanks'),(resource:string)=>invoke('community_read',{resource}),{
  t,openBoard

@@ -10,7 +10,7 @@ export type Detail={text:string,reasoning:string,points?:[number,number,number,(
 export type Question={custom?:boolean,id:string,ko:string,en:string,category:string,source:string,source_id:string,prompt:string,seeds:number[],difficulty?:string,platform?:string,domain?:string,grader:string}
 export type PackInfo={hash:string,name:string,kind:'truth200'|'custom',count:number,active:boolean}
 export type Pack={hash:string,name:string,kind:PackInfo['kind'],items:Question[]}
-export type Line={concurrency?:number,run:Run,items:Attempt[][],current?:number,live?:boolean,error?:string}
+export type Line={readOnly?:boolean,concurrency?:number,run:Run,items:Attempt[][],current?:number,live?:boolean,error?:string}
 export type View=RaceData['results'][number][number]
 export const palette=['#b6e775','#62ccff','#37e0b2','#c4a1ff','#ffbd73','#ff8ab0','#94baff','#eeeb99']
 export const quick:Mode={kind:'quick',count:1,need:1}
@@ -55,7 +55,7 @@ export function runBounds(run:Run,size:number){
 }
 export function resumeCount(line:Line,mode:Mode){
  const {run,items}=line
- if(!run.settings||run.archive||run.imported||mode.kind==='archive'||run.mode.kind==='archive')return 0
+ if(line.readOnly||mode.count!==run.mode.count||mode.need!==run.mode.need||!run.settings||run.archive||run.imported||mode.kind==='archive'||run.mode.kind==='archive')return 0
  const {start,end}=runBounds(run,items.length)
  return remaining(items,mode.count,start,end).total
 }

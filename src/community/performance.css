@@ -1,11 +1,3 @@
-.performanceRanks{overflow:auto;min-height:0}
-.performanceRanks .rkSearch{flex:1}
-.performanceRanks .rkActions select{min-width:0;max-width:22%;height:clamp(40px,4cqw,64px);font-size:.85em}
-.performanceRanks .rkGo{display:flex!important;justify-content:flex-end;flex-wrap:wrap;padding-right:1em}
-.performanceRanks .rkGo button{padding:0 .6em}
-.performanceRanks .rkGo button[aria-expanded=true]{color:#001912;background:#42e4c0}
-.performanceRanks [hidden]{display:none!important}
-.performanceRanks .rkStats{flex-wrap:wrap}
 .speedDetail,.speedSettings{padding:1.35em;background:#101418;color:#ebf1f7;font:clamp(13px,1.12cqw,18px)/1.5 "Segoe UI","Malgun Gothic",sans-serif;overflow-wrap:anywhere}
 .speedDetail h2,.speedDetail p{margin:0 0 .6em}
 .speedDetail section,.speedSettings{background:#191f25;border:1px solid #354553;border-radius:12px;padding:1em;margin-bottom:.8em}
@@ -34,4 +26,10 @@
 .speedDetail .pfled::after{content:"";position:absolute;left:var(--target);top:-18%;bottom:-18%;width:2px;background:white;box-shadow:0 0 5px #fff}
 .speedDetail .pfprogress{margin-top:.7em}
 .speedDetail .pfprogress b{color:var(--risk);font-size:1.3em}
-@container(max-width:980px){.speedGroups{grid-template-columns:1fr;gap:0}.speedStats{grid-template-columns:1fr 1fr}.speedChat,.speedDetail .pfprogress,.speedDetail h3{flex-wrap:wrap;gap:.4em}.speedDetail .pfled{flex-basis:100%;order:3;gap:1px}.performanceRanks .rkActions{display:grid;grid-template-columns:1fr auto;gap:6px}.performanceRanks .rkSearch{grid-column:1/-1;grid-row:1}.performanceRanks .rkActions select{max-width:100%;width:100%}.performanceRanks .speedSort{grid-column:1/-1}.performanceRanks .rkOrder{transform:none;width:auto;max-width:100%;margin:0}.performanceRanks .rkOrder button{transform:none;flex:auto}.performanceRanks .rkOrder button::before{transform:none}.performanceRanks .rkGo{padding:0;justify-content:center}.speedDetail{padding:.5em}}
+@container(max-width:980px){.speedGroups{grid-template-columns:1fr;gap:0}.speedStats{grid-template-columns:1fr 1fr}.speedChat,.speedDetail .pfprogress,.speedDetail h3{flex-wrap:wrap;gap:.4em}.speedDetail .pfled{flex-basis:100%;order:3;gap:1px}.speedDetail{padding:.5em}}
+.speedCompare{overflow:auto;max-height:65vh}
+.speedCompare table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.speedCompare th,.speedCompare td{padding:.7em;border-bottom:1px solid #334449;text-align:right;min-width:10em}
+.speedCompare th:first-child{text-align:left}
+.speedCompare thead th{position:sticky;top:0;background:#14262b}
+.speedCompare .best{color:#42e4c0;font-weight:700}

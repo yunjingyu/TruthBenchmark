@@ -41,3 +41,9 @@ At the model and family level the accuracy view averages registered Truth 200 sc
 
 ## Repetition
 A stream stops on an exact repeating suffix within reasoning or answer text (at least six cycles and 768 UTF-8 bytes, 4096 bytes for short or nonverbal units). A repeat is a failed attempt, separate from length limits and user cancellation. Interrupted streams may lack token totals and are not extrapolated. Older scores are unchanged.
+
+## 1.4.13
+
+Truth 200 and Truth Performance share the ranking browser. Performance groups matching configurations by median. Select individual runs for side-by-side metrics. Missing measurements are unranked.
+
+The Windows model picker reads local inference process names and listening ports, then requests /v1/models on loopback without credentials. Manual entry remains available. Saved server addresses and model IDs are shared across projects on this PC. API keys are not saved. Only incomplete runs owned by the current project can resume. Opening the run library creates a read-only comparison.

@@ -24,7 +24,7 @@ FILES = (
     "grader/fetch_lcb.py", "grader/fetch_gpqa.py", "scripts/public-readme.md",
     "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml",
 )
-CODE = ("scripts/upstream-notices/*.txt", "src/*.ts", "src/*.css", "src/community/*.mjs", "src/community/*.css", "src-tauri/src/*.rs", "src-tauri/capabilities/*.json")
+CODE = ("scripts/upstream-notices/*.txt", "src/*.ts", "src/*.css", "src/community/*.mjs", "src/community/*.css", "src-tauri/src/*.rs", "src-tauri/src/local_openai.ps1", "src-tauri/capabilities/*.json")
 
 
 def source_file(path: Path) -> Path:

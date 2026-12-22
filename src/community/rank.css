@@ -8,7 +8,7 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .rankDialog .dialogHead .rkPack{margin-left:auto;font-size:clamp(17px,1.94vw,30px);padding-right:1em;border-right:1px solid #92a5a2}
 .rankDialog #closeModal{color:white}
 .rankDialog #closeModal svg{height:26px;width:26px}
-#communityRanks.tbRanks{overflow:auto;padding:0;min-height:0;scrollbar-width:thin;scrollbar-color:#39736c #001511}
+#communityRanks.tbRanks,#communityPerformance.tbRanks{overflow:auto;padding:0;min-height:0;scrollbar-width:thin;scrollbar-color:#39736c #001511}
 .tbRanks{--mint:#10f0cc;--muted:#abc3c6;--border:#56746e;--atlas:url("./arena.png");background:#001513;color:#f8fcff;font:14px/1.35 "Segoe UI","Malgun Gothic",sans-serif;container-type:inline-size;text-align:left;font-variant-numeric:tabular-nums}
 .tbRanks *{box-sizing:border-box}
 .tbRanks [hidden]{display:none!important}

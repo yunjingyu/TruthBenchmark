@@ -13,7 +13,7 @@ export function lengthGauge(chars,active,ko){
  }).join('')
  return '<div class="pfprogress" style="--risk:'+color+'"><small>'+count+extra+'</small><div class="pfled" style="--target:'+100/scale+'%">'+cells+'</div><b>'+percent+'%</b></div>'
 }
-import {cardTier,emblem,icon} from './rank.mjs'
+import {rankings} from './rank.mjs'
 export async function performanceRanks(host,ko,load){
  const t=(a,b)=>ko?a:b,n=(x,d=1)=>Number.isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—'
  const esc=x=>String(x??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -26,16 +26,6 @@ export async function performanceRanks(host,ko,load){
  const full=k=>(pp.includes(k)?names.prefill+' ':cc.includes(k)?t('동시 요청 ','Concurrent '):'')+label(k)
  const unit=k=>k==='ttft'?'ms':'tok/s'
  const metrics=['avg','peak','ttft',...decode,...pp,...cc]
- const search=t('모델명, 양자화, GPU, 엔진 검색','Search model, format, GPU or engine')
- const opts=(keys,f)=>keys.map(j=>'<option value="'+j+'">'+esc(f(j))+'</option>').join('')
- host.innerHTML=`<section class="rkContent"><div class="rkTop"><div class="rkActions">
- <select aria-label="${t('모델 선택','Models')}"><option value="">${t('전체 모델','All models')}</option>${opts([...new Set(rows.map(r=>r.model))].map(esc),j=>j)}</select>
- <label class="rkSearch">${icon('M17 17l4 4M10.5 3a7.5 7.5 0 1 0 .01 0')}<input type="search" placeholder="${search}" aria-label="${search}"></label>
- <button class="speedReset">${icon('M3 4v6h6M3.5 10a9 9 0 1 1 .5 6')}${t('초기화','Reset')}</button>
- <select class="speedSort" aria-label="${t('정렬 기준','Order by')}">${opts(metrics,full)}</select></div>
- <div class="rkOrder"></div></div><div class="speedRows"></div><div class="rkStamp">Truth Performance</div></section>`
- const $=s=>host.querySelector(s),input=$('input'),sort=$('.speedSort'),model=$('select')
- let asc=false
  function details(r,value){
   const group=(name,keys)=>{
    const max=Math.max(1,...keys.map(j=>r[j]||0))
@@ -50,40 +40,36 @@ export async function performanceRanks(host,ko,load){
   <div class="speedGroups">${group(t('작업별 디코드','Decode'),decode)+group(t('장문 프리필','Long prefill'),pp)+group(t('동시 요청','Concurrency'),cc.filter(j=>j!=='c16'||j in r))}</div>
   <section class="speedFoot">${esc(r.draft)} ${t('초안 수락률','Draft acceptance')}　${decode.map(j=>label(j)+' <b>'+n(r.acceptance?.[j],2)+(Number.isFinite(r.acceptance?.[j])?'%':'')+'</b>').join('　')}</section></div>`
  }
- function render(){
-  const k=sort.value,valid=r=>Number.isFinite(r[k])
-  const items=rows.filter(r=>(!model.value||r.model===model.value)&&[r.model,r.quant,r.engine,r.gpu,r.draft,r.bpw,r.user].join(' ').toLowerCase().includes(input.value.trim().toLowerCase())).sort((a,b)=>Number(valid(b))-Number(valid(a))||(valid(a)?(asc?1:-1)*(a[k]-b[k]):0))
-  const max=Math.max(1,...items.map(r=>r[k]||0))
-  $('.rkOrder').innerHTML=metrics.slice(0,7).concat(metrics.indexOf(k)>6?[k]:[]).map(j=>'<button data-k="'+j+'" aria-pressed="'+(j===k)+'">'+full(j)+(j===k?asc?' ↑':' ↓':'')+'</button>').join('')
-  $('.speedRows').innerHTML=items.map((r,i)=>{
-   const value=j=>Number.isFinite(r[j])?n(r[j],['tokens','ttft'].includes(j)?0:1):r.failures?.[j]?t('측정 실패','Failed'):'—'
-   const place=valid(r)?items.findIndex(x=>x[k]===r[k])+1:0
-   const tier=cardTier(place),line=tier==='line'
-   return `<article class="rkEntry" data-tier="${tier}"><div class="rkRow">
-    <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
-    <div class="rkShield" aria-hidden="true">${emblem({name:r.model,quant:r.quant})}</div>
-    <div class="rkName"><div class="rkTitle" data-long="${r.model.length>30}"><strong title="${esc(r.model)}">${esc(r.model)}</strong>${line?'':'<b>'+n(r.bpw,2)+' bpw</b>'}</div>
-    <div class="${line?'rkInline':'rkStats'}"><span>${esc(r.quant)} · ${n(r.GB,2)} GB</span><span>${esc(r.gpu)}</span><span>${esc(r.engine)}</span></div>
-    ${line?'':'<div class="rkGauge"><i style="width:'+100*(r[k]||0)/max+'%"></i></div>'}</div>
-    <div class="rkAccuracy compact"><b>${value(k)} ${valid(r)?unit(k):''}</b><span>${full(k)}</span></div>
-    <div class="rkGo"><button class="rkSettings" aria-expanded="false">${icon('M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z')}${t('실행 설정','Settings')}</button>
-    <button class="rkBench" aria-expanded="false">${t('벤치 보기','View bench')} ${icon('M5 9l7 7 7-7')}</button></div></div>
-    <section class="speedSettings" hidden>${esc([r.user?'@'+r.user:'—',r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
-    ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>
-    <div class="speedResult" hidden>${details(r,value)}</div></article>`
-  }).join('')||'<p class="rkEmpty">'+t('검색 결과 없음','No results')+'</p>'
+
+ const cols=Object.fromEntries(metrics.map(k=>[k,full(k)]))
+ const units=Object.fromEntries(metrics.map(k=>[k,unit(k)]))
+ const records=rows.map((r,i)=>({...r,issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
+  header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu},engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
+ function groups(list,combine){
+  const grouped=Map.groupBy(list,r=>combine?JSON.stringify([r.model,r.quant,r.bpw,r.GB,r.gpu,r.cpu,r.ram,r.engine,r.driver,r.os,r.draft,r.kv,r.slots,r.context,r.sampling]):r.issue)
+  return [...grouped.values()].map(group=>{
+   const result={...group[0],group}
+   for(const k of metrics){
+    const v=group.map(r=>r[k]).filter(Number.isFinite).sort((a,b)=>a-b)
+    result[k]=v.length?(v[(v.length-1)>>1]+v[v.length>>1])/2:null
+   }
+   return result
+  })
  }
- host.onclick=e=>{
-  const b=e.target.closest('button')
-  if(!b)return
-  if(b.dataset.k){const j=b.dataset.k;asc=j===sort.value?!asc:j==='ttft';sort.value=j;render()}
-  else if(b.matches('.speedReset')){input.value=model.value='';sort.value='avg';asc=false;render()}
-  else if(b.closest('.rkGo')){
-   const panel=b.closest('article').querySelector(b.matches('.rkBench')?'.speedResult':'.speedSettings')
-   panel.hidden=!panel.hidden;b.setAttribute('aria-expanded',String(!panel.hidden))
-  }
+ const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
+ const settings=r=>`<section class="speedSettings">${esc([r.user?'@'+r.user:'—',r.original?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
+    ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>`
+ const run=r=>`<small>@${esc(r.user)} · ${esc(r.gpu)} · ${esc(r.draft)} · ${esc(r.date)}</small></div><div>${value(r,'avg')} tok/s</div><div>TTFT ${value(r,'ttft')} ms</div>`
+ function view(list){
+  if(list.length===1)return details(list[0],k=>value(list[0],k))
+  const head=list.map(r=>'<th>'+esc(r.model)+'<br>'+esc([r.quant,r.gpu,r.draft,r.user].join(' · '))+' #'+r.issue+'</th>').join('')
+  return '<div class="speedCompare"><table><thead><tr><th></th>'+head+'</tr></thead><tbody>'+metrics.map(k=>{
+   const vals=list.map(r=>r[k]).filter(Number.isFinite)
+   if(!vals.length)return ''
+   const best=k==='ttft'?Math.min(...vals):Math.max(...vals)
+   return '<tr><th>'+full(k)+' · '+unit(k)+'</th>'+list.map(r=>'<td class="'+(r[k]===best?'best':'')+'">'+value(r,k)+'</td>').join('')+'</tr>'
+  }).join('')+'</tbody></table></div>'
  }
- input.oninput=model.onchange=render
- sort.onchange=()=>{asc=sort.value==='ttft';render()}
- render()
+ const updated=rows.map(r=>r.date).sort().at(-1)
+ await rankings(host,async()=>({records,updated}),{t,performance:{cols,units,groups,settings,run,view}})
 }

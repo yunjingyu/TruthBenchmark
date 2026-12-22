@@ -41,9 +41,16 @@ function clean(p:Profile):Profile{
 }
 
 function read(project:string):Book{
- const raw=localStorage.getItem(locationKey(project))
- if(!raw)return {profiles:[],seen:[],links:{}}
- const {profiles,seen,links}=JSON.parse(raw)
+ const shared='truth:shared-servers:v2'
+ if(!localStorage.getItem(shared)){
+  const all=new Map<string,Profile>()
+  for(const k of Object.keys(localStorage).filter(k=>k.startsWith('truth:profiles:v1:'))){
+   for(const p of JSON.parse(localStorage.getItem(k)!).profiles||[])all.set(p.id,clean(p))
+  }
+  localStorage.setItem(shared,JSON.stringify([...all.values()]))
+ }
+ const raw=localStorage.getItem(locationKey(project))||'{"links":{},"seen":[]}'
+ const {seen,links}=JSON.parse(raw),profiles=JSON.parse(localStorage.getItem(shared)!)
  if(!Array.isArray(profiles)||!Array.isArray(seen))throw Error(t('프로필 목록을 읽을 수 없습니다.','Cannot read profiles.'))
  const valid=profiles.map(clean),available=new Set(valid.map(p=>p.id))
  const assigned:Record<string,string>={}
@@ -53,27 +60,13 @@ function read(project:string):Book{
  return {profiles:valid,seen:seen.filter(s=>typeof s==='string'),links:assigned}
 }
 function write(project:string,book:Book){
- localStorage.setItem(locationKey(project),JSON.stringify({profiles:book.profiles.map(clean),seen:book.seen,links:book.links}))
+ localStorage.setItem('truth:shared-servers:v2',JSON.stringify(book.profiles.map(clean)))
+ localStorage.setItem(locationKey(project),JSON.stringify({seen:book.seen,links:book.links}))
 }
 const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label
 
-// Import a previously saved loopback endpoint once. Deleting a profile never
-// deletes its benchmark, and the next visit must not recreate the profile.
-export function projectProfiles(project?:string,lines:Line[]=[]){
- if(!project)return []
- const book=read(project), seen=new Set(book.seen)
- for(const {run:r} of lines){
-  if(seen.has(r.id)||r.archive||!r.settings)continue
-  const url=loopbackEndpoint(r.endpoint||'')
-  if(!url)continue
-  const p=clean({id:crypto.randomUUID(),url,model:r.model,label:r.label})
-  const found=book.profiles.find(v=>same(p,v))
-  if(!found)book.profiles.push(p)
-  book.links[r.id]??=found?.id||p.id
-  seen.add(r.id)
- }
- if(seen.size!==book.seen.length)write(project,{...book,seen:[...seen]})
- return book.profiles
+export function projectProfiles(project?:string,_lines:Line[]=[]){
+ return read(project||'local').profiles
 }
 
 export function boundProfile(project:string|undefined,line:Line,profiles:Profile[]){
@@ -109,7 +102,7 @@ export function saveProfile(project:string,values:Omit<Profile,'id'>,id?:string,
  const match=book.profiles.find(v=>same(v,p)&&v.id!==id)
  if(match&&id)throw Error(t('동일한 프로필이 있습니다.','This profile already exists.'))
  if(ix>=0){
-  if(book.profiles[ix].model!==p.model&&Object.values(book.links).includes(p.id))
+  if(book.profiles[ix].model!==p.model&&Object.keys(localStorage).some(k=>k.startsWith('truth:profiles:v1:')&&Object.values(JSON.parse(localStorage.getItem(k)!).links||{}).includes(p.id)))
    throw Error(t('연결된 모델 ID는 변경할 수 없습니다. 새 프로필을 추가하세요.','The model ID is linked to a run. Add a new profile instead.'))
   book.profiles[ix]=p
  }else if(!match)book.profiles.push(p)
@@ -135,7 +128,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   ${back?'<div><button type="button" id="backToRun" class="tiny bare">'+icon('ArrowLeft',15)+t('서버 연결 · 실행','Connect & run')+'</button></div>':''}
   ${ordered.length?`<div class="flow"><strong>${t('이 프로젝트의 모델','Project models')}</strong><small>${pending.length?t('이어서 실행할 때 적용','Used when resuming'):''}</small></div>
    <div id="profileBindings"></div>`:''}
-  <div class="flow"><span class="note">${t('이 프로젝트에서만 사용합니다. API 키는 저장하지 않습니다.','For this project only. API keys are never stored.')}</span>
+  <div class="flow"><span class="note">${t('서버는 모든 프로젝트에서 공유합니다. API 키는 저장하지 않습니다.','Servers are shared across projects. API keys are never stored.')}</span>
    <button class="tiny" id="profileNew">${icon('Plus',15)}${t('새 프로필','New profile')}</button></div>
   <div id="profileList"></div>
   <form id="profileEdit" class="box stack">
@@ -146,10 +139,11 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
     <label>${t('모델 ID','Model ID')}<input id="profileModel" required autocomplete="off" list="profileModels" placeholder="model-id"><datalist id="profileModels"></datalist></label>
     <label>${t('표시 이름','Display name')}<input id="profileLabel" autocomplete="off" placeholder="${t('모델 ID 사용','Use model ID')}"></label>
    </div>
+   ${localApiPicker()}
    <div class="flow"><label class="grow">${t('모델 조회용 API 키 · 선택','API key for discovery · optional')}<input type="password" autocomplete="off" id="profileKey"></label>
     <button id="profileFind" type="button">${icon('RefreshCw',15)}${t('모델 조회','Models')}</button></div>
    <div class="flow"><span id="profileStatus" class="hint" role="status"></span><button class="primary" type="submit">${icon('Check',15)}${t('저장','Save')}</button></div>
-   <div id="profileConfirm" hidden><div class="flow"><span>${t('프로필만 삭제할까요? 실행 기록은 유지됩니다.','Remove this profile? Existing runs will be kept.')}</span>
+   <div id="profileConfirm" hidden><div class="flow"><span>${t('모든 프로젝트에서 이 서버를 삭제할까요? 실행 기록은 유지됩니다.','Remove this server from all projects? Existing runs will be kept.')}</span>
     <div class="row"><button type="button" id="profileKeep" class="tiny bare">${t('취소','Cancel')}</button><button type="button" id="profileRemove" class="tiny danger">${t('삭제','Remove')}</button></div></div></div>
   </form>
  </section>`)
@@ -256,7 +250,8 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
    write(projectId,book);profiles=book.profiles;bindings();edit(profiles[0])
   }catch(e){message(e,true)}
  }
- url.oninput=invalidate
+ const local=bindLocalApi(r=>{newFor();url.value=r.url;model.value=r.model;label.value=r.model||r.app})
+ url.oninput=()=>{local.value='';invalidate()}
  find.onclick=async()=>{
   const request=++query
   find.disabled=true;message(t('연결 중…','Connecting…'))
@@ -287,4 +282,46 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
  },{once:true})
  bindings()
  edit(profiles[0])
+}
+
+type LocalApi={app:string,url:string,model:string,auth:boolean,gpu?:number[]}
+let search:Promise<LocalApi[]>|undefined
+export function localApiPicker(){return `<div class="flow apiChooser"><select class="grow serverProfile" style="min-width:0;flex:1" aria-label="${t('모델 선택','Select model')}"></select><button type="button" class="localRefresh">${t('로컬 모델 찾기','Find local models')}</button></div>`}
+export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,profiles:Profile[]=[],selected='',requiredModel=''){
+ const local=root.querySelector<HTMLSelectElement>('.apiChooser select')!
+ const refresh=root.querySelector<HTMLButtonElement>('.localRefresh')!
+ let rows:LocalApi[]=[]
+ const draw=(value:string,msg='')=>{
+  const group=(label:string)=>{const g=document.createElement('optgroup');g.label=label;local.append(g);return g}
+  local.replaceChildren(new Option(t('직접 입력','Enter manually'),''))
+  const live=group(msg||t('실행 중인 서버','Running servers'))
+  rows.forEach((r,i)=>live.append(new Option([r.model||(r.auth?t('인증 필요','Authentication required'):t('모델 없음','No model')),r.app,r.gpu?.length?'GPU '+r.gpu.join(', '):'',r.url].filter(Boolean).join(' · '),'@'+i)))
+  if(profiles.length){
+   const saved=group(t('저장된 서버','Saved servers'))
+   for(const p of profiles)saved.append(new Option(p.label+' · '+p.url,p.id))
+  }
+  local.value=value
+  if(local.selectedIndex<0)local.value=''
+ }
+ async function discover(){
+  refresh.disabled=true
+  refresh.textContent=t('검색 중…','Searching…')
+  try{
+   const found=await(search??=invoke<LocalApi[]>('local_openai_models').finally(()=>search=undefined))
+   const old=local.value,prev=old.startsWith('@')?rows[+old.slice(1)]:null
+   rows=found.filter(r=>!requiredModel||!r.model||r.model===requiredModel)
+   const ix=prev?rows.findIndex(r=>r.url===prev.url&&r.model===prev.model):-1
+   draw(prev?(ix<0?'':'@'+ix):old,rows.length?'':t('실행 중인 모델 없음','No running models'))
+   refresh.textContent=t('새로고침','Refresh')+' ('+rows.length+')'
+  }catch(e){refresh.textContent=t('검색 실패 · 재시도','Search failed · Retry');toast(e)}
+  finally{refresh.disabled=false}
+ }
+ local.onchange=()=>{
+  const p=profiles.find(r=>r.id===local.value)
+  choose(local.value.startsWith('@')?rows[+local.value.slice(1)]:{app:'',auth:false,url:p?.url||'',model:p?.model||''})
+ }
+ refresh.onclick=()=>void discover()
+ draw(selected)
+ void discover()
+ return local
 }

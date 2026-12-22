@@ -6,7 +6,7 @@ import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
 import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, resumeCount, runBounds, remaining, loopbackEndpoint, quick, standard } from './domain'
 import {$,dialog,esc,icon,modal,modeHelp,modeSelect,t,toast,verdict} from './ui'
-import {baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
+import {bindLocalApi,localApiPicker,baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
 
 type Execution=NonNullable<Settings['execution']>
 interface Connection {url:string,key:string,model:string,label:string,run?:Line,reconnect?:boolean,profileId?:string,execution:Execution,concurrency:number,start:number,end:number,seed:number,settings:Settings}
@@ -83,12 +83,22 @@ export class Session{
  async launch(conns:Connection[],mode:Mode,keep:Line[]){
   if(!conns.length||this.jobs.length||this.starting)throw Error('No free endpoint')
   const b=this.board
+  if(conns.some(c=>c.run)){
+   const projects=await invoke<{id:string,ids:string[],pack:string}[]>('list_projects')
+   for(const c of conns)if(c.run){
+    const owners=projects.filter(p=>p.ids.includes(c.run!.run.id))
+    if(owners.length!==1||owners[0].id!==b.projectId||owners[0].pack!==b.pack.hash)
+     throw Error(t('이 프로젝트의 실행 기록만 이어갈 수 있습니다.','Only runs owned by this project can be resumed.'))
+   }
+   if(this.jobs.length||this.starting)throw Error('No free endpoint')
+  }
   const queues:Queue[]=[],seen=new Set<string>()
   for(const c of conns){
    const {start,end,seed,execution,concurrency,settings}=c
    if(![start,end,seed,concurrency].every(Number.isSafeInteger)||start<0||end>=b.pack.items.length||end<start||seed<0||seed>4294967295||concurrency<1)
     throw Error(t('문항 범위와 동시 요청 수, 시드를 확인하세요.','Check the range, concurrent requests and seed.'))
    const r:Run=c.run?.run??{app:version,id:crypto.randomUUID(),model:c.model,label:c.label||c.model,pack:b.pack.hash,mode,created:Date.now(),settings:{...settings,start,end,seed,execution,concurrency},endpoint:loopbackEndpoint(c.url)}
+   if(c.run&&(!b.projectId||!b.lines.includes(c.run)||!resumeCount(c.run,mode)||r.model!==c.model))throw Error(t('현재 프로젝트에서 이어갈 수 없는 기록입니다.','Cannot resume this run in the current project.'))
    if(seen.has(r.id)||r.pack!==b.pack.hash)throw Error(t('실행 기록이 중복되거나 문제집이 다릅니다.','Duplicate run or mismatched pack.'))
    seen.add(r.id)
    const line=c.run??group(r,[],b.pack.items.length)
@@ -433,7 +443,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  ${eligible.length?'<button type="button" id="resumeTab" class="'+(resume?'active':'bare')+'">'+t('기존 기록 이어서','Resume')+'</button>':''}
  <button type="button" id="newTab" class="${!resume?'active':'bare'}">${t('새 모델 추가','New run')}</button></div>
  ${project?'<button type="button" id="profileTab" class="bare tiny">'+icon('Settings2',15)+t('프로필 관리','Profiles')+'</button>':''}</div>
- <div id="savedTargets" hidden></div>
+
  ${!resume?'<div class="flow"><strong>OpenAI compatible</strong><button type="button" class="tiny bare" id="add">'+icon('Plus',15)+t('병렬 모델 추가','Add parallel model')+'</button></div>':''}
  <div id="endpoints" class="stack"></div>
  <div class="trio">
@@ -447,40 +457,6 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  if($('#resumeTab'))$('#resumeTab').onclick=()=>{if(!resume)setup(session,true)}
  $('#newTab').onclick=()=>{if(resume)setup(session,false)}
  if($('#profileTab'))$('#profileTab').onclick=()=>manageProfiles(project,b.lines,b.mode,focus,()=>setup(session,resume,focus))
- const findExisting=async()=>{
-  if(b.lines.length&&!eligible.length)return
-  const [runs,stats]=await Promise.all([invoke<Run[]>('list_runs'),invoke<Record<string,{byQuestion:number[]}>>('project_counts')])
-  if(!form.isConnected)return
-  const candidates=runs.filter(r=>r.pack===b.pack.hash&&r.mode.kind!=='archive'&&r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported&&!b.lines.some(x=>x.run.id===r.id)).map(r=>{
-   const {start,end}=runBounds(r,size)
-   const count=Math.min(r.mode.count,b.mode.count)
-   const total=(end-start)*count
-   const done=stats[r.id]?.byQuestion.slice(start,end).reduce((n,v)=>n+Math.min(v,count),0)??0
-   const replace=b.lines.find(l=>l.run.model===r.model&&l.items.every(row=>!row.some(counted)))
-   return {r,done,total,replace}
-  }).filter(x=>x.done&&x.done<x.total&&(!resume||x.replace))
-  if(!candidates.length)return
-  const host=$('#savedTargets');host.hidden=false
-  host.innerHTML='<strong>'+t('이어서 풀 수 있는 기록','Saved progress')+'</strong>'+candidates.map(({r,done,total},i)=>'<div class="flow"><span>'+esc(r.label)+' · '+done+' / '+total+' · '+r.settings!.max_tokens.toLocaleString()+t(' 토큰',' tokens')+'</span><button type="button" class="tiny" data-pick="'+i+'">'+icon('Link2',14)+t('기록 연결','Attach')+'</button></div>').join('')+(candidates.filter(c=>c.replace).length>1?'<button type="button" class="primary tiny" id="attachAll">'+t('같은 모델의 진행 기록 모두 연결','Attach progress for matching models')+'</button>':'')
-  const attach=async(selected:typeof candidates)=>{
-   try{
-    const updated=b.lines.slice()
-    for(const {r,replace} of selected){
-     const line=group(r,await invoke<Attempt[]>('load_attempts',{id:r.id}),size)
-     if(replace)updated[updated.indexOf(replace)]=line;else updated.push(line)
-    }
-    if(!form.isConnected||session.jobs.length||session.starting)return
-    b.lines=updated;b.panel.reset();session.changed();setup(session,true)
-   }catch(e){toast(e)}
-  }
-  host.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach(btn=>btn.onclick=()=>attach([candidates[Number(btn.dataset.pick)]]))
-  const matches=candidates.filter(c=>c.replace)
-  if($('#attachAll')){
-   if(new Set(matches.map(c=>c.replace)).size!==matches.length)$('#attachAll').hidden=true
-   else $('#attachAll').onclick=()=>attach(matches)
-  }
- }
- void findExisting().catch(toast)
  const endpoints=()=>Array.from(form.querySelectorAll<HTMLElement>('.endpoint'))
  const bounds=(el:Element)=>({
   start:el.querySelector<HTMLInputElement>('.runStart')!.valueAsNumber-1,
@@ -540,10 +516,13 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   const startUrl=assigned?.url||(l?(!project&&loopbackEndpoint(l.run.endpoint||''))||'':i===1?lastUrl:'')
   const el=document.createElement('div');el.className='box stack endpoint'
   el.innerHTML=`<div class="flow">${l?'<label class="check"><input class="enabled" type="checkbox" checked><strong>'+esc(l.run.label)+'</strong></label><small class="missing"></small>':'<strong>Server '+i+'</strong>'}${i>1&&!resume?'<button type="button" class="icon remove">'+icon('X')+'</button>':''}</div>
-  ${project?'<div class="profileBar"><label>'+t('프로젝트 서버','Project server')+'<select class="serverProfile">'+profileOptions(available(),assigned?.id)+'</select></label><button type="button" class="saveProfile">'+icon('Plus',14)+t('연결 저장','Save link')+'</button></div>':''}
+  ${localApiPicker()}
+  <details class="endpointFields" open><summary>${t('연결 설정','Connection settings')}</summary>
   <div class="flow"><label class="grow">Base URL<input class="url" required placeholder="http://127.0.0.1:8080/v1" autocomplete="off" value="${esc(startUrl)}"></label><label style="width:28%">API key<input class="key" type="password" autocomplete="off" placeholder="${t('선택','Optional')}"></label>
   <button class="find" style="align-self:flex-end" type="button">${icon('RefreshCw',15)}${t('연결 확인','Check connection')}</button></div>
   <div class="pair"><label>${t('모델 ID','Model ID')}<input list="ml${i}" class="model" required autocomplete="off" value="${esc(l?.run.model)}" ${l?'readonly':''} placeholder="model-id"><datalist id="ml${i}"></datalist></label><label>${t('화면 표시 이름','Display name')}<input class="label" value="${esc(l?.run.label)}" ${l?'readonly':''} placeholder="${t('모델 ID 사용','Use model ID')}"></label></div>
+  </details>
+  ${project?'<button type="button" class="saveProfile tiny">'+icon('Plus',14)+t('서버 저장 (키 제외)','Save server without key')+'</button>':''}
   <div class="inference"></div>
   <div class="execution">
    <div class="execFields">
@@ -602,21 +581,20 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   }
   get('url').oninput=()=>{if(selector)selector.value='';resetTarget()}
   for(const field of ['model','label'])get(field).oninput=()=>{if(selector)selector.value=''}
-  if(project&&selector){
-   selector.onchange=()=>{
-    const p=available().find(p=>p.id===selector.value)
-    get('url').value=p?.url||''
-    if(!l){get('model').value=p?.model||'';get('label').value=p?.label||''}
+  const fields=el.querySelector<HTMLDetailsElement>('.endpointFields')!
+  const bind=(id?:string)=>bindLocalApi(r=>{
+    get('url').value=r.url
+    if(!l){get('model').value=r.model;get('label').value=available().find(p=>p.id===selector?.value)?.label||r.model}
+    fields.open=!r.url||!r.model
     resetTarget();sync()
-   }
+  },el,available(),id,l?.run.model)
+  bind(assigned?.id)
+  if(project&&selector){
    get('saveProfile').onclick=()=>{
     try{
      const saved=saveProfile(project,{url:get('url').value,model:get('model').value,label:get('label').value},undefined,l?{line:l,mode}:undefined)
      profiles=projectProfiles(project)
-     endpoints().forEach((target,idx)=>{
-      const sel=target.querySelector<HTMLSelectElement>('.serverProfile')!
-      sel.innerHTML=profileOptions(profiles.filter(p=>!pending[idx]||pending[idx].run.model===p.model),el===target?saved.id:sel.value)
-     })
+     bind(saved.id)
      status(l?l.run.label+t('에 연결을 저장했습니다.',' · Link saved.'):t('프로필을 저장했습니다.','Profile saved.'))
     }catch(e){status(e)}
    }
@@ -657,7 +635,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
     const val=(s:string)=>el.querySelector<HTMLInputElement>('.'+s)!.value.trim()
     const url=baseURL(val('url')),model=val('model'),reconnect=el.querySelector<HTMLInputElement>('.reconnect')!.checked
     if(pending[i]&&model!==pending[i].run.model)throw Error(t('기존 모델 ID와 다릅니다.','Model ID does not match the saved run.'))
-    const profileId=el.querySelector<HTMLSelectElement>('.serverProfile')?.value
+    const profileId=profiles.find(p=>p.id===el.querySelector<HTMLSelectElement>('.serverProfile')?.value)?.id
     const kind=execution(el)
     const settings=readers.get(el)!()
     const base={url,key:val('key'),model,run:pending[i],reconnect,profileId,execution:kind,settings}

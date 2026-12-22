@@ -678,3 +678,20 @@ mod tests {
         assert!(select_app(&h, "b", 2, &json!({"model_alias":"b","model_path":"x"})).is_none());
     }
 }
+
+#[tauri::command]
+pub async fn local_openai_models() -> Result<Value,String> {
+    #[cfg(windows)]
+    {
+        let root=PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows directory unavailable")?);
+        let mut cmd=tokio::process::Command::new(root.join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+        cmd.args(["-NoProfile","-NonInteractive","-Command",include_str!("local_openai.ps1")])
+            .creation_flags(0x08000000).kill_on_drop(true);
+        let out=tokio::time::timeout(Duration::from_secs(25),cmd.output()).await
+            .map_err(|_|"Local API discovery timed out")?.map_err(|e|e.to_string())?;
+        if !out.status.success(){return Err("Local API discovery failed".into())}
+        serde_json::from_slice(&out.stdout).map_err(|e|e.to_string())
+    }
+    #[cfg(not(windows))]
+    Err("Local API discovery requires Windows".into())
+}

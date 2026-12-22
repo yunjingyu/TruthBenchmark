@@ -64,3 +64,8 @@
 }
 #transport .retryLabel { color:#ffcd77; white-space:normal; text-align:left }
 #transport .retryLabel svg { flex-shrink:0 }
+
+.apiChooser select{width:100%;text-overflow:ellipsis}
+.endpointFields>summary{cursor:pointer;color:#9dc1d4;font-weight:600}
+.endpointFields[open]{display:grid;gap:10px}
+.endpointFields input{max-width:100%}

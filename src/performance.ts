@@ -2,7 +2,7 @@ import {manage} from './performanceShare'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
-import {baseURL,projectProfiles,profileOptions,saveProfile} from './profiles'
+import {localApiPicker,bindLocalApi,baseURL,projectProfiles,profileOptions,saveProfile} from './profiles'
 import {ko,t,esc as h,dialog,modal,toast,icon,mark,workspaceTabs,opt} from './ui'
 import {defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
 import {single,compare,row} from './performanceView'
@@ -11,6 +11,8 @@ import {exportPerf} from './performanceExport'
 const key='truth-performance-options-v1',choice='truth-performance-first'
 const current=(s:Session)=>hubMode?'local':s.board.projectId||'local'
 const recentEndpoints=new Map<string,string>()
+let showWorld:()=>void=()=>{}
+export function setPerformanceRanking(open:()=>void){showWorld=open}
 let hubMode=false
 let busy=false
 export const perfBusy=()=>busy
@@ -45,7 +47,7 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
  const controls=extraFields.map(k=>'<label>'+k+'<input type="number" step="any" id="pfx_'+k+'" value="'+(Number.isFinite(values[k])?values[k]:'')+'"></label>').join('')
  const thinking=values.chat_template_kwargs?.enable_thinking
  dialog('Truth Performance','<form class="padded pfconfig" id="pfsetup">'+(locked?'<strong>'+locked.map(x=>h(x.model)).join(' · ')+'</strong>':
- '<select id="pfprofile">'+profileOptions(ps,prior?ps.find(x=>x.model===prior.model)?.id:ps[0]?.id)+'</select><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('서버 저장 (키 제외)','Save profile without key')+'</label>')+
+ localApiPicker()+ '<details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('서버 저장 (키 제외)','Save profile without key')+'</label>')+
  '<fieldset><legend>'+t('공식 측정 항목','Official tasks')+'</legend>'+['conv','struct','prose','chat'].map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'</legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
@@ -56,18 +58,24 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
   maximum.parentElement!.after(tokenShortcuts(maximum))
   maximum.oninput=()=>{field('#pfcustom').checked=true}
  if(!locked){
-  const fill=()=>{const v=ps.find(x=>x.id===field('#pfprofile').value)
-   field('#pfurl').value=v?.url||'';field('#pfmodel').value=v?.model||'';field('#pflabel').value=v?.label||'';field('#pfkey').value=''}
-  fill()
-  if(prior&&!field('#pfprofile').value){
-   field('#pfmodel').value=prior.model;field('#pflabel').value=prior.label
-   field('#pfurl').value=recentEndpoints.get(prior.id)||''
+  const saved=prior?ps.find(x=>x.model===prior.model):undefined
+  const fields=modal().querySelector<HTMLDetailsElement>('.endpointFields')!
+  let previous='',ticket=0
+  const picker=bindLocalApi(r=>fill(r.url,r.model,ps.find(p=>p.id===picker.value)?.label||r.model),modal(),ps,saved?.id)
+  function fill(url:string,model:string,label:string){
+   ticket++
+   field('#pfkey').value=''
+   field('#pfurl').value=url
+   previous=field('#pfmodel').value=model
+   field('#pflabel').value=label
+   field('#pfmodels').replaceChildren()
+   fields.open=!url||!model
   }
-  let previous=field('#pfmodel').value
-  field('#pfmodel').oninput=()=>{if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
-  field('#pfprofile').onchange=fill;field('#pfurl').oninput=()=>field('#pfkey').value=''
+  if(prior)fill(saved?.url||recentEndpoints.get(prior.id)||'',prior.model,prior.label)
+  field('#pfurl').oninput=()=>{ticket++;picker.value='';field('#pfkey').value='';field('#pfmodels').replaceChildren()}
+  field('#pfmodel').oninput=()=>{picker.value='';if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
   field('#pfget').onclick=async()=>{
-   try{const a=await invoke<string[]>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value})
+   const task=++ticket;try{const a=await invoke<string[]>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value});if(ticket!==task)return
     field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');if(!a.includes(field('#pfmodel').value)){field('#pfmodel').value=a[0]||'';field('#pflabel').value=''}}
    catch(err){if(field('#pferr'))field('#pferr').textContent=String(err)}
   }
@@ -158,6 +166,7 @@ class PerformanceScreen {
  list(){
   const disabled=this.session.board.running||this.session.starting
   this.root.innerHTML=`<header class="hubHeader">${workspaceTabs(true)}<div class="tools">
+    <button class="bare" data-pf="world">${icon('Globe2',16)}${t('월드 랭킹','World rankings')}</button>
     <button class="bare" data-pf="scores">${icon('ChartColumn',16)}${t('개인 순위','Local ranks')}</button>
   </div></header>
   <main class="hub"><section class="hubContent">
@@ -279,6 +288,7 @@ class PerformanceScreen {
   if(id==='back'){this.picks=[r];this.render()}
   if(id==='configure'){await this.rerun(r);return}
 
+  if(id==='world'){this.close();showWorld();return}
   if(id==='scores'){
    const all=await history()
    dialog(t('개인 성능 순위','Local performance rankings'),'<div class="pfconfig padded"><div class="row"><select id="pfgroup">'+opt('base',t('공식 설정','Official preset'))+opt('custom','Custom')+'</select><select id="pfmetric">'+opt('avg',t('평균 디코드','Mean decode'))+Array.from(new Set([...menu,...all.flatMap(v=>v.plan.keys)])).map(k=>opt(k,/^p\d/.test(k)?'Prefill '+title(k):/^c\d/.test(k)?'Concurrent '+title(k):title(k))).join('')+'</select></div><input id="pffilter" placeholder="GPU / Model / Engine"><div id="pfranks" class="stack"></div></div>')

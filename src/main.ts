@@ -1,5 +1,5 @@
 import {guide} from './guide'
-import {openPerformance,perfBusy} from './performance'
+import {setPerformanceRanking,openPerformance,perfBusy} from './performance'
 import {scheduleLabel,boardLabels,displayModelName} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
@@ -15,6 +15,7 @@ import {saveVideo, exportJob, progress} from './videoDialog'
 import {compareTokens} from './tokenCompare'
 import {compareAnswers} from './compare'
 import './workbench.css'
+let preview=false
 let pack:Pack,board:Board,session:Session,records:Run[]=[],hub:Hub
 const list=async()=>{records=await invoke<Run[]>('list_runs');return records}
 const selected=()=>board.lines.map(x=>x.run.id)
@@ -46,10 +47,12 @@ function rankInfo(i:number){
  return '<p>'+esc(description)+'</p>'+(p.file?'<details><summary>'+t('파일 정보','File details')+'</summary><code style="overflow-wrap:anywhere">SHA-256 '+esc(p.file.sha)+'</code></details>':'')+
  '<button class="tiny" data-recipe="'+i+'">'+t('다음 벤치에 설정 적용','Use settings for next run')+'</button>'
 }
-async function openRecords(ids:string[],mode?:Mode){
+async function openRecords(ids:string[],mode?:Mode,compareOnly=false){
  pack=hub.pack;board.pack=pack;board.projectId=hub.current?.id
  const picked=ids.map(id=>records.find(x=>x.id===id)).filter((v):v is Run=>!!v&&v.pack===pack.hash)
  const lines=await Promise.all(picked.map(async r=>group(r,await invoke<Attempt[]>('load_attempts',{id:r.id}),pack.items.length)))
+ preview=compareOnly
+ for(const line of lines)line.readOnly=preview||!hub.current||!hub.current.ids.includes(line.run.id)||hub.projects.some(p=>p!==hub.current&&p.ids.includes(line.run.id))
  board.pause(); board.lines=lines;board.mode=mode??(lines.every(l=>l.run.archive)?archive:(lines[0]?.run.mode||quick))
  if(board.mode.kind==='archive'&&!lines.every(l=>l.run.archive))board.mode=quick
  board.panel.selected=0;board.pos=pack.items.length;board.pinned=false;board.panel.tab='questions';mount()
@@ -65,7 +68,7 @@ async function library(){
  $('#open').onclick=async()=>{
   const ids=Array.from(document.querySelectorAll<HTMLInputElement>('.history input:checked')).map(el=>records[+el.value].id)
   if(!ids.length){status.textContent=t('실행 기록을 선택하세요.','Select one or more runs.');return}
-  try{await openRecords(ids,board.mode.kind==='archive'&&!ids.every(id=>records.find(r=>r.id===id)?.archive)?quick:board.mode);modal().close()}catch(e){status.textContent=String(e)}
+  try{await openRecords(ids,board.mode.kind==='archive'&&!ids.every(id=>records.find(r=>r.id===id)?.archive)?quick:board.mode,true);modal().close()}catch(e){status.textContent=String(e)}
  }
  document.querySelectorAll<HTMLElement>('.share').forEach(el=>el.onclick=async()=>{
   try{if(await invoke('export_record',{id:records[Number(el.dataset.row)].id}))status.textContent=t('판정과 측정값을 저장했습니다.','Saved scores and measurements.')}catch(e){status.textContent=String(e)}
@@ -107,7 +110,7 @@ async function home(){
   if(lang===ko)previous.scrollTop=scroll
   return
  }
- board.pause();board.panel.gen++;await list();await hub.load();hub.show()
+ preview=false;board.pause();board.panel.gen++;await list();await hub.load();hub.show()
 }
 function mount(){
  language(ko)
@@ -127,9 +130,15 @@ function mount(){
  $('#export').onclick=save
  $('#main').onclick=()=>{if(open)$('#follow').click()}
  $('#lang').onclick=()=>{language(!ko);mount()}
- if(!ranking)hub.sync(selected(),board.mode)
+ if(!ranking&&!preview)hub.sync(selected(),board.mode)
  if(open){
   board.mount();$('#params').onclick=settings
+  if(preview&&!ranking){
+   $('#new').style.display='none'
+   $('#new').onclick=null
+   $('#main span.clip').textContent=t('기록 비교 · 읽기 전용','Comparison · read only')
+   $('#pfOpen').style.display='none'
+  }
   if(ranking){
    for(const id of ['new','library']){
     const button=$<HTMLButtonElement>('#'+id)
@@ -165,6 +174,7 @@ async function init(){
  hub=new Hub(pack,()=>records,openRecords,()=>perfBusy()||board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
  hub.onPerf=()=>{if(!exportJob)openPerformance(session,true)}
+ setPerformanceRanking(()=>communityRanks(openRankingBoard,undefined,true))
  hub.onRanks=()=>offerOnRanking(()=>communityRanks(openRankingBoard))
  board.onStop=(line,idx)=>session.stop(line,idx)
  board.onDrain=()=>session.setDrain()
