@@ -65,7 +65,6 @@ async function input(k:string,e:Endpoint,r:Result,signal:AbortSignal){
  for(let i=0;i<5;i++){
   signal.throwIfAborted()
   text=head+filler(chars)+tail
-  if(!r.local)break
   const n=await invoke<number|null>('performance_tokens',{...e,content:text})
   if(!n||Math.abs(n-want)<=32)break
   chars=Math.min(target*5,Math.max(32,Math.floor(chars*want/n)))
@@ -120,7 +119,7 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
   try{
    row.prompt=await input(k,e,r,signal)
    signal.throwIfAborted()
-   const begin=performance.now()
+   let begin=performance.now()
    async function one(i:number){
     const id=crypto.randomUUID(),stream=new Channel<any>()
     const a:Reply={text:'',reasoning:'',trace:[],start:performance.now()-begin}
@@ -159,6 +158,21 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
    if(k==='sustain'){
     do{await one(row.answers.length)}while(!signal.aborted&&complete(row.answers.at(-1)!)&&performance.now()-begin<plan.minutes*60000)
    }else await Promise.all(Array.from({length:/^c\d+$/.test(k)?+k.slice(1):1},(_,i)=>one(i)))
+   // Keep only the measured attempt. A fresh prefix avoids a cached calibration prompt.
+   if(isPrefill(k)){
+    const target=Number(k.slice(1))*1024
+    for(let attempt=0;attempt<2&&!signal.aborted;attempt++){
+     const reply=row.answers[0], n=reply.prompt_tokens
+     if(!complete(reply)||!n||n<=0||Math.abs(n/target-1)<=.05)break
+     const head='Document '+crypto.randomUUID()+':\n',tail='\n\nIn one sentence, what is this document?'
+     const size=row.prompt.length-head.length-tail.length
+     const want=Math.min(target-128,(Number(r.profile.context)||Infinity)-160)
+     row.prompt=head+filler(Math.max(32,Math.min(target*5,Math.floor(size*want/n))))+tail
+     row.answers=[]
+     begin=performance.now()
+     await one(0)
+    }
+   }
    row.duration=performance.now()-begin
    if(signal.aborted){r.rows.pop();signal.throwIfAborted()}
    if(!row.answers.every(complete))row.error=row.answers.find(x=>x.error)?.error||t('반복 생성','Generation loop')

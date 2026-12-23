@@ -28,6 +28,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.10
+
+Remote prefill uses server token counts and retries out-of-range inputs up to twice. Windows coding runner diagnostics are saved locally in %LOCALAPPDATA%\io.bairedon.truthbench.public\Truth200-v1\grader\wasi-diagnostic.log. The log contains timestamps, Python version, phase, exit status and error categories only.
+
 ## 1.5.9 · Record the environment at run time
 
 - New benchmark runs save the detected inference environment locally. Later publication uses that snapshot. Resuming with different details marks the run as changed. Prior submissions remain unchanged.

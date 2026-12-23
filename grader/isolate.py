@@ -10,6 +10,31 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import time
+
+
+def collect_errors(pipe, tail):
+    with pipe:
+        while chunk := pipe.read1(4096):
+            tail.extend(chunk)
+            del tail[:-8192]
+
+
+def diagnostic(phase, reason, code, tail):
+    # Only record known error categories, never the raw traceback or guest data.
+    names = ("ModuleNotFoundError", "ImportError", "FileNotFoundError", "PermissionError",
+             "MemoryError", "OSError", "RuntimeError", "UnicodeError", "WasmtimeError",
+             "DLL load failed", "panicked", "allocation failed", "WinError 126", "WinError 193")
+    tags = ",".join(n for n in names if n.encode() in tail) or "unknown"
+    status = f"0x{code & 0xffffffff:08X}" if code is not None else "running"
+    message = f"WASI {phase}: {reason}, exit={status}, cause={tags}"
+    log = Path(__file__).with_name("wasi-diagnostic.log")
+    try:
+        with log.open("w" if log.exists() and log.stat().st_size > 65536 else "a", encoding="utf8") as file:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), sys.version.split()[0], message, file=file)
+    except OSError:
+        return message + " (log unavailable)"
+    return message
 
 
 class BasicLimit(ct.Structure):
@@ -70,10 +95,21 @@ class Isolate:
             self.proc.wait()
             self.proc.stdin.close()
             self.proc.stdout.close()
+            self.reader.join(timeout=1)
             self.proc = None
         if self.release:
             self.release()
             self.release = None
+
+    def failure(self, request, reason, extra=b""):
+        code = self.proc.poll()
+        if code is None and reason == "closed":
+            try:
+                code = self.proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                pass
+        self.stop()
+        return diagnostic("init" if request.get("init") else "run", reason, code, bytes(self.tail) + extra)
 
     def exchange(self, request, timeout):
         proc = self.proc
@@ -93,10 +129,9 @@ class Isolate:
             proc.stdin.write(data)
             proc.stdin.flush()
             line = proc.stdout.readline(32 * 1024**2)
-        except OSError:
+        except OSError as exc:
             if not expired.is_set():
-                self.stop()
-                raise
+                raise RuntimeError(self.failure(request, f"pipe {exc.winerror}")) from exc
             line = b""
         finally:
             timer.cancel()
@@ -105,12 +140,15 @@ class Isolate:
             self.stop()
             return {"note": "timeout"}
         if not line.endswith(b"\n"):
-            self.stop()
-            raise RuntimeError("WASI runner stopped or returned an invalid record")
-        result = json.loads(line)
+            raise RuntimeError(self.failure(request, "truncated" if line else "closed"))
+        try:
+            result = json.loads(line)
+            if not isinstance(result, dict):
+                raise ValueError()
+        except ValueError:
+            raise RuntimeError(self.failure(request, "invalid record")) from None
         if result.get("error"):
-            self.stop()
-            raise RuntimeError(result["error"])
+            raise RuntimeError(self.failure(request, "runner error", str(result["error"]).encode()))
         return result
 
     def run(self, source, stdin, timeout):
@@ -120,8 +158,11 @@ class Isolate:
             self.proc = subprocess.Popen(
                 [sys.executable, "-I", "-B", "-u", str(folder / "wasi_runner.py")],
                 cwd=folder, env=child_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
             )
+            self.tail = bytearray()
+            self.reader = threading.Thread(target=collect_errors, args=(self.proc.stderr, self.tail), daemon=True)
+            self.reader.start()
             try:
                 self.release = restrict_process(self.proc)
                 result = self.exchange({"init": True}, 90)

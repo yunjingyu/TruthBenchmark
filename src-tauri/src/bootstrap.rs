@@ -29,6 +29,17 @@ pub fn public_build(app: AppHandle) -> bool { public(&app) }
 pub async fn public_setup(app: AppHandle) -> Res<bool> {
     if !public(&app) { return Ok(false); }
     let dir = root(&app)?;
+    #[cfg(windows)]
+    if dir.join("grader/runtime.sha256").is_file() {
+        // Existing installations otherwise keep the old runner until a full reinstall.
+        let path = dir.join("grader/isolate.py");
+        let bundled = include_bytes!("../../grader/isolate.py");
+        if std::fs::read(&path).ok().as_deref() != Some(bundled.as_slice()) {
+            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+            std::fs::write(&tmp, bundled).map_err(err)?;
+            std::fs::rename(tmp, path).map_err(err)?;
+        }
+    }
 #[cfg(target_os="linux")]
     return Ok(!["truth200.json.gz","grader/runtime.sha256","grader/venv/bin/python","grader/worker.py","grader/isolate.py","grader/wasi_runner.py","grader/wasi/python.wasm","grader/wasi/lib/python313.zip","grader/venv/lib/python3.13/site-packages/lm_eval/tasks/ifeval/utils.py","grader/nltk_data/tokenizers/punkt_tab/english/ortho_context.tab"].iter().all(|name|dir.join(name).is_file()));
 #[cfg(not(target_os="linux"))]

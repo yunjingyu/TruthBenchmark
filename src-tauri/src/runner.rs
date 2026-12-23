@@ -1375,11 +1375,11 @@ mod tests {
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn performance_tokens(url:String,key:String,model:String,content:String)->Option<usize>{
     let mut u=endpoint(&url,"models").ok()?;
-    if u.path()!="/v1/models" || !matches!(u.host_str(),Some("localhost"|"127.0.0.1"|"[::1]")) {return None}
+    if u.path()!="/v1/models" {return None}
     u.set_path("/tokenize");
     let res=local_json(auth(client().ok()?.post(u).timeout(Duration::from_secs(8)),&key)
-        .json(&json!({"model":model,"content":content,"parse_special":true}))).await?;
-    Some(res["tokens"].as_array()?.len())
+        .json(&json!({"model":model,"content":content,"prompt":content,"parse_special":true}))).await?;
+    res["count"].as_u64().map(|n|n as usize).or_else(||res["tokens"].as_array().map(Vec::len))
 }
 
 #[cfg(target_os="linux")] use crate::platform as tauri;
