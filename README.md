@@ -33,6 +33,11 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.8 · Reasoning settings in ranking comparisons
+
+- Match each run by submission number and contributor. The dashboard keeps the model variant and quantization visible alongside its reasoning setting and request count.
+- The score sheet and question details identify each submission. Missing reasoning settings are marked as unrecorded. Existing scores stay unchanged.
+
 ## 1.5.7 · Rankings within each model
 
 - Each model card now shows the first run under the current sort, including derivatives. Highest-bit accuracy averages remain in the details.

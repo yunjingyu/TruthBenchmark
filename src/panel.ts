@@ -87,7 +87,7 @@ export class Inspector {
    this.live=undefined
    panel.innerHTML=`<div class="overline">${esc(langSource(q,idx,ko))}</div><div class="qTitle">${esc(ko?q.ko:q.en)}</div>
     <div class="qa ${this.expanded?'open':''}" id="prompt">${esc(q.prompt)}</div><div class="flow"><button id="expandQ" class="tiny bare"></button>${btn('copyQ','Copy',t('질문 복사','Copy question'))}</div>
-    <div class="answers">${lines.map((x,i)=>`<button data-answer="${i}" style="--c:${color(x,i)}"><span class="name"><i class="dot"></i><span class="clip">${esc(label(x))}</span></span><span class="row"><small></small><span class="verdict"></span></span></button>`).join('')}</div>
+    <div class="answers">${lines.map((x,i)=>`<button data-answer="${i}" style="--c:${color(x,i)}"><span class="name"><i class="dot"></i><span class="clip" title="${esc(label(x))}">${esc(x.run.rankingLabel?.short??label(x))}</span></span><span class="row"><small></small><span class="verdict"></span></span></button>`).join('')}</div>
     <div class="flow answerHeader"><h3>${t('답변과 채점','Answer & grading')}</h3><small>${esc(q.grader)}</small></div>
     <div class="attempts"></div>
     <div class="evidence" id="judge"></div>

@@ -45,7 +45,7 @@ export class Board{
    let j=i,c=color(x,j)
    while(colors.has(c)&&!x.run.id.startsWith('ref-')&&j<i+8)c=color(x,++j)
    colors.add(c)
-   return {name:!english&&x.run.label==='Official NVFP4'?'공식 NVFP4':x.run.label,color:c,
+   return {rankingLabel:x.run.rankingLabel,name:!english&&x.run.label==='Official NVFP4'?'공식 NVFP4':x.run.label,color:c,
     schedule:video?undefined:scheduleLabel(x.run.settings,t),
     current:x.live&&!video?(this.holdLive&&this.pinned&&this.active.some(a=>a.line===x&&a.idx===this.idx)?this.idx:x.current):undefined,mode:x.live?'live' as const:'replay' as const}
   })
@@ -106,7 +106,13 @@ export class Board{
   $('#state').innerHTML=icon(run?'Radio':'History',15)+(run?t('실시간','Live'):t('저장 기록','Replay'))
   const independent=this.lines.some(l=>l.run.settings?.execution==='independent')
   $('#summary').innerHTML='<strong>'+this.lines.length+'</strong> '+(independent?t('벤치','runs'):t('모델','models'))+' &nbsp;·&nbsp; '+all.map(n=>num(n)+'/'+this.size).join(' · ')+' '+t('문항 완료','graded')
-  $('#transport').innerHTML=this.lines.map((l,i)=>'<div class="runControls"><button type="button" class="legend tiny bare" data-track="'+i+'" style="--c:'+color(l,i)+'"><i class="dot"></i>'+esc(ko&&l.run.label==='Official NVFP4'?'공식 NVFP4':l.run.label)+' &nbsp;'+(l.live?((l.concurrency??1)>1?t('진행 중 ','Active ')+this.active.filter(a=>a.line===l).length:t('실시간','Live')+' #'+((l.current??0)+1)):(l.error?t('오류','Error'):t('기록','Saved')))+(l.live?'<span class="liveRate"></span>':'')+'</button></div>').join('')+'<div class="grow"></div>'+(run?'<button class="danger" id="stop">'+icon('CircleStop',15)+t('중지','Stop')+'</button>':target?'<button id="resume">'+icon('Play',14)+t('남은 ','Resume ')+num(target)+t('회 이어서 실행',' attempts')+'</button>':'')
+  const rankingControl=(l:Line,i:number)=>{
+   const id=l.run.rankingLabel!
+   return `<div class="runControls rankingControl"><button type="button" class="legend tiny bare" data-track="${i}" title="${esc(l.run.label)}" style="--c:${color(l,i)}">
+    <i class="dot"></i><span><b>${esc(id.who+' · '+t('추론 ','Reasoning ')+id.reasoning)}</b><small>${esc(id.base+' · '+id.variant)}</small></span>
+   </button></div>`
+  }
+  $('#transport').innerHTML=this.lines.map((l,i)=>l.run.rankingLabel?rankingControl(l,i):'<div class="runControls"><button type="button" class="legend tiny bare" data-track="'+i+'" style="--c:'+color(l,i)+'"><i class="dot"></i>'+esc(ko&&l.run.label==='Official NVFP4'?'공식 NVFP4':l.run.label)+' &nbsp;'+(l.live?((l.concurrency??1)>1?t('진행 중 ','Active ')+this.active.filter(a=>a.line===l).length:t('실시간','Live')+' #'+((l.current??0)+1)):(l.error?t('오류','Error'):t('기록','Saved')))+(l.live?'<span class="liveRate"></span>':'')+'</button></div>').join('')+'<div class="grow"></div>'+(run?'<button class="danger" id="stop">'+icon('CircleStop',15)+t('중지','Stop')+'</button>':target?'<button id="resume">'+icon('Play',14)+t('남은 ','Resume ')+num(target)+t('회 이어서 실행',' attempts')+'</button>':'')
   $('#transport').querySelectorAll<HTMLButtonElement>('[data-track]').forEach(el=>el.onclick=()=>this.openTarget(rowTarget(this.lines,Number(el.dataset.track),this.idx)))
   if(run)this.lines.forEach((line,i)=>{
    if(!line.live||(line.concurrency??1)<2)return

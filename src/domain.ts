@@ -1,9 +1,9 @@
 import {liveView} from './live'
-import type {RaceData} from './race'
+import type {RaceData,RankingLabel} from './race'
 export type Status='pass'|'fail'|'limit'|'running'|'waiting'|'error'
 export type Mode={kind:'quick'|'standard'|'custom'|'archive',count:number,need:number}
 export type Settings={lanes?:number,execution?:'serial'|'parallel'|'independent',concurrency?:number,start?:number,end?:number,max_tokens:number,temperature:number,top_p:number,seed:number,extra?:Record<string,unknown>}
-export type Run={app?:string,id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,imported?:boolean,settings?:Settings,endpoint?:string}
+export type Run={rankingLabel?:RankingLabel,app?:string,id:string,label:string,model:string,created:number,pack:string,mode:Mode,archive?:boolean,imported?:boolean,settings?:Settings,endpoint?:string}
 export type PublishedAttempt={mode:Mode,detail:Detail|null,regrade?:()=>Promise<string>}
 export type Attempt={rankingMode?:Mode,originalIndex?:number,aggregate?:boolean,published?:PublishedAttempt,idx:number,rep:number,status:Status,seed:number,tokens:number|null,note:string,note_en?:string,first_ms?:number|null,elapsed_ms?:number|null,prompt_tokens?:number|null,prefill_tps?:number|null,decode_tps?:number|null,source?:string,more?:Record<string,unknown>,finish?:string}
 export type Detail={text:string,reasoning:string,points?:[number,number,number,(number|null)?][]}

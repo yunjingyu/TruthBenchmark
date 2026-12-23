@@ -74,16 +74,23 @@ function modelParts(p){
  return parts
 }
 const model=p=>modelParts(p).full
-export function boardLabels(profiles){
- const parts=profiles.map(modelParts)
- const one=new Set(parts.map(p=>p.name)).size===1
- return parts.map(({name,tag,bitsLabel},i)=>{
-  const base=name.split(/[ _-]/).slice(0,2).join(' ')
-  const duplicate=parts.some((p,j)=>i!==j&&p.name===name&&p.tag===tag)
-  const suffix=duplicate&&bitsLabel?bitsLabel:tag.split(' · ')[0]
-  if(one)return [tag,bitsLabel].filter(Boolean).join(' · ')||name
-  return [base.length>13?base.slice(0,12)+'…':base,suffix].filter(Boolean).join(' · ')
- })
+// Use only the public inference fields. Missing effort is distinct from explicit 'none'.
+export function reasoningLabel(settings,t){
+ const extra=settings?.extra,effort=extra?.reasoning_effort
+ const flag=extra?.chat_template_kwargs?.enable_thinking
+ const label=['none','minimal','low','medium','high','xhigh','max'].includes(effort)?effort:''
+ const thinking=flag===true?t('생각 켜짐','Thinking on'):flag===false?t('생각 꺼짐','Thinking off'):''
+ return [label,thinking].filter(Boolean).join(' · ')||t('미기록','Not recorded')
+}
+export function rankingIdentity(record,t){
+ const {profile,settings}=record.header
+ const {base,edition,tag,bitsLabel}=modelParts(profile)
+ const variant=[edition,tag||t('양자화 미기록','Format not recorded'),bitsLabel].filter(Boolean).join(' · ')
+ const who='#'+record.issue+' @'+record.user
+ const reasoning=reasoningLabel(settings,t)
+ const short='#'+record.issue+' · '+reasoning
+ const label=[who,t('추론 ','Reasoning ')+reasoning,base,variant].join(' · ')
+ return {base,variant,who,reasoning,short,label}
 }
 
 // Tied scores keep their shared place. Missing measurements have no rank.
@@ -298,7 +305,7 @@ export async function rankings(host,read,actions={}){
  }
  function choices(){
   const list=new Set([...candidates,...comparison.values()])
-  el('.rkChoices').innerHTML=[...list].map(r=>'<button data-add="'+r.issue+'" aria-pressed="'+comparison.has(r.issue)+'"><b>'+(comparison.has(r.issue)?'✓':'＋')+'</b><span>'+esc(model(r.header.profile))+'<small>'+esc(['@'+r.user,r.header.profile.hardware?.gpu,r.header.profile.engine,'#'+(r.original||r.issue)].filter(Boolean).join(' · '))+'</small><strong>'+esc(scoreText(r,order.value))+'</strong></button>').join('')||t('조건에 맞는 기록이 없습니다.','No matching runs.')
+  el('.rkChoices').innerHTML=[...list].map(r=>'<button data-add="'+r.issue+'" aria-pressed="'+comparison.has(r.issue)+'"><b>'+(comparison.has(r.issue)?'✓':'＋')+'</b><span>'+esc(model(r.header.profile))+'<small>'+esc(['@'+r.user,speed?r.draft:t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t),r.header.profile.hardware?.gpu,r.header.profile.engine,speed&&!r.original?r.date:'#'+(r.original||r.issue)].filter(Boolean).join(' · '))+'</small><strong>'+esc(scoreText(r,order.value))+'</strong></button>').join('')||t('조건에 맞는 기록이 없습니다.','No matching runs.')
  }
  select.onclick=()=>pickerOpen(picker.hidden)
  picker.onclick=e=>{
@@ -350,7 +357,12 @@ export async function rankings(host,read,actions={}){
   saved.ids=[...comparison.values()].map(runId)
   rankingState.set(scope,saved)
   if(!picker.hidden)choices()
-  el('#rkChosen').innerHTML=[...comparison.values()].map(r=>`<button data-remove="${r.issue}"><span>${esc(model(r.header.profile))}${speed?' · '+esc(r.draft):''}</span> #${r.issue} ×</button>`).join('')
+  el('#rkChosen').innerHTML=[...comparison.values()].map(r=>{
+   const identity=speed?null:rankingIdentity(r,t)
+   const title=speed?[r.original?'#'+r.original:r.date,'@'+r.user,model(r.header.profile),r.draft].filter(Boolean).join(' · '):identity.label
+   const badge=speed?(r.original?'#'+r.original:r.date||r.draft):identity.short
+   return `<button data-remove="${r.issue}" title="${esc(title)}"><b>${esc(badge)}</b><span>${esc(model(r.header.profile))}</span> ×</button>`
+  }).join('')
  }
  const counts=r=>speed?r.header.profile.draft:fmt(r.correct,0)+' / '+fmt(r.total,0)
  const gear=icon('M10 2h4l.7 2.6 2 .9L19 4.2l2.8 3-1.3 2.3.8 1.6 1.7.4v3.1l-2.5.9-.9 1.8 1.2 2.2-2.8 2.4-2.5-1.4-1.4.5-.6 2H10l-.7-2.3-1.8-.8-2.2 1.2-2.8-2.9 1.3-2.3-.7-1.8L1 13.4v-3.2l2.5-.9.8-1.7L3.2 5.5l2.6-2.2 2.3 1.5L10 4zM12 8a4 4 0 1 0 .01 0')
@@ -447,6 +459,7 @@ export async function rankings(host,read,actions={}){
    const branch=t('하위 순위','Rankings')+' ('+r.children.length+')'
    const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
    const info=speed?[tag,p.hardware?.gpu,p.engine,p.draft]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
+   if(!speed&&r.header.settings?.extra?.reasoning_effort)info.splice(1,0,t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t))
    if(name!==variantName)info.unshift(variantName.startsWith(name)?variantName.slice(name.length).replace(/^[- ·]+/,''):variantName)
    const companion=second?col[second]+' '+scoreText(r,second):''
    const caption=companion||(k==='accuracy'?counts(r):col[k])
@@ -530,7 +543,7 @@ export async function rankings(host,read,actions={}){
     [t('시작 시드','Base seed'),x.seed===false||x.seed===null?t('미전송','Not sent'):s.seed]
    ])+block(t('샘플링','Sampling'),[
     [t('온도','Temperature'),s.temperature],['Top P',s.top_p],['Top K',x.top_k],['Min P',x.min_p],
-    [t('추론 강도','Reasoning effort'),x.reasoning_effort],[t('추론','Thinking'),yes(x.chat_template_kwargs?.enable_thinking)],
+    [t('추론 강도','Reasoning effort'),x.reasoning_effort??missing],[t('생각 모드','Thinking'),yes(x.chat_template_kwargs?.enable_thinking)??missing],
     [t('반복 페널티','Repeat penalty'),x.repetition_penalty??x.repeat_penalty],
     [t('빈도 페널티','Frequency penalty'),x.frequency_penalty],[t('존재 페널티','Presence penalty'),x.presence_penalty],
     [t('스트리밍','Streaming'),yes(x.stream)]
@@ -545,6 +558,7 @@ export async function rankings(host,read,actions={}){
   const badge=place<=3?place:'line'
   const issue=speed?r.original:r.issue
   const meta=speed?[r.gpu,r.engine,r.draft,r.date]:[mode(r.header),p.hardware?.gpu,p.engine]
+  if(!speed)meta.unshift(t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t))
   if(issue)meta.unshift(t('제출 #','Submission #')+issue)
   const caption=companionKey?col[companionKey]+' '+scoreText(r,companionKey):k==='accuracy'?counts(r):col[k]
   return `<div class="rkRun" data-issue="${r.issue}" data-medal="${badge}">

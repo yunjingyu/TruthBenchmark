@@ -2,7 +2,7 @@ import {subset,projectAttempts,type Scope} from './packScope'
 import type {Line} from './domain'
 import {guide} from './guide'
 import {setPerformanceRanking,openPerformance,perfBusy} from './performance'
-import {scheduleLabel,boardLabels,displayModelName} from './community/rank.mjs'
+import {scheduleLabel,rankingIdentity,displayModelName} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
@@ -27,11 +27,10 @@ async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean,scop
  const hash=scope.root.hash
  const questions=subset(scope)
  if(entries.some(e=>e.record.header.pack!==hash))throw Error(t('선택한 문제집을 확인하세요.','Check the selected question pack.'))
- const names:string[]=boardLabels(entries.map(e=>e.record.header.profile))
- const lines=personal??entries.map((entry,i)=>{
+ const lines=personal??entries.map(entry=>{
   const {issue,header:h}=entry.record
-  const label=names[i]+(names.indexOf(names[i])!==names.lastIndexOf(names[i])?' #'+issue:'')
-  return group({id:'community-'+issue,label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},projectAttempts(publicAttempts(entry),scope.indexes),scope.indexes.length)
+  const rankingLabel=rankingIdentity(entry.record,t)
+  return group({id:'community-'+issue,rankingLabel,label:rankingLabel.label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},projectAttempts(publicAttempts(entry),scope.indexes),scope.indexes.length)
  })
  const list=$('#packRankWrap')
  ranking={local:board,entries,list,scroll:$('#modal').scrollTop,lang:ko}
@@ -81,7 +80,7 @@ function inferenceSummary(run:Run){
  if(!s)return '<small>'+t('추론 설정 기록 없음','Inference settings not recorded')+'</small>'
  const x=s.extra??{},kwargs=x.chat_template_kwargs as Record<string,unknown>|undefined
  const flag=kwargs?.enable_thinking
- const fallback=t('서버 기본','Server default')
+ const fallback=run.rankingLabel?t('미기록','Not recorded'):t('서버 기본','Server default')
  const rows=[
   [t('생각 모드','Thinking'),flag===true?t('켜기','On'):flag===false?t('끄기','Off'):fallback],
   [t('추론 강도','Reasoning effort'),x.reasoning_effort??fallback],
@@ -90,7 +89,7 @@ function inferenceSummary(run:Run){
   ['Temperature',s.temperature],['Top P',s.top_p],['Top K',x.top_k??fallback],['Min P',x.min_p??fallback]
  ]
  return '<div class="inferSummary">'+rows.map(([k,v])=>'<small>'+esc(k)+'<b>'+esc(v??'—')+'</b></small>').join('')+'</div>'+
-  '<details><summary>'+t('전체 설정','All settings')+' · JSON</summary><pre>'+esc(JSON.stringify(s,null,2))+'</pre></details>'
+  (run.rankingLabel?'':'<details><summary>'+t('전체 설정','All settings')+' · JSON</summary><pre>'+esc(JSON.stringify(s,null,2))+'</pre></details>')
 }
 function settings(){
  dialog(t('실행 설정','Run settings'),`<div class="padded stack"><div class="flow"><h3>${esc(pack.name)} · ${esc(modeName(board.mode))}</h3>${ranking||board.running||exportJob?'':'<button class="tiny" id="setInference">'+icon('Settings2',15)+t('새 벤치 추론 설정','New run settings')+'</button>'}</div>

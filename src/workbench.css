@@ -88,3 +88,9 @@ button.modeHelp:hover,button.modeHelp:focus-visible{background:#113931;border-co
 #transport .requestPair .requestChip{border-radius:7px 0 0 7px}
 #transport .requestPair .requestStop{height:30px;border-radius:0 7px 7px 0}
 #transport .runControls .legend{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#workspace #transport:has(.rankingControl){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,222px),1fr));align-items:stretch;gap:6px}
+#transport:has(.rankingControl) .grow{display:none}
+#transport .rankingControl .legend{width:100%;height:auto;justify-content:flex-start;text-align:left;white-space:normal;background:#191e24;border:1px solid #303741}
+#transport .rankingControl .legend span{display:block;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+#transport .rankingControl .legend b{display:block;line-height:1.4;color:var(--c)}
+#transport .rankingControl .legend small{display:block;color:#b9c4cf;font-size:11px;line-height:1.4}

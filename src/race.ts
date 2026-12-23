@@ -1,10 +1,11 @@
 /** Rendering is a pure projection of the supplied records and cursor, never a wall clock. */
 export type RaceStatus = 'pass' | 'fail' | 'limit' | 'running' | 'waiting' | 'error'
 export type RaceResult = { tokens: number | null; status: RaceStatus }
+export type RankingLabel={base:string;variant:string;who:string;reasoning:string;short:string;label:string}
 export type RaceData = {
   title: string
   lang: 'ko' | 'en'
-  models: { name: string; color: string; current?: number; schedule?: string }[]
+  models: { rankingLabel?:RankingLabel; name: string; color: string; current?: number; schedule?: string }[]
   questions: { id: string; title: string; level?:string; budget?:number; category: string; source: string; emphasis?: boolean }[]
   results: RaceResult[][]
   liveIndex?: number
@@ -264,9 +265,12 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
       : t(n + '문항 중간 결과', 'Partial results across ' + n + ' questions')) : q.title || q.id
   txt(42, 165, heading, 38, 740, fg, 'left', 1450)
   rect(40, 210, 1520, 400, card, 21, line)
+  const ranked=data.models.some(m=>m.rankingLabel)
+  const tokenX=ranked?674:327
   txt(82, 242, t('모델', 'Model'), 18, 620, dim)
-  txt(327, 242, t('누적 생성 토큰', 'Cumulative tokens'), 20, 700)
-  if (rows.some(r => r.missing)) txt(548, 242, t('* 집계된 토큰만', '* Reported tokens only'), 15, 550, sub)
+  if(ranked)txt(553,242,t('추론 설정','Reasoning'),18,650,dim,'center')
+  txt(tokenX, 242, t('누적 생성 토큰', 'Cumulative tokens'), 20, 700,fg,'left',ranked?164:220)
+  if (rows.some(r => r.missing)) txt(ranked?850:548, 242, t('* 집계된 토큰만', '* Reported tokens only'), 15, 550, sub,'left',ranked&&!summary?77:190)
   if (!summary) txt(1048, 242, t('이번 문항', 'This question'), 17, 600, dim, 'right')
   txt(1188, 242, summary ? t('정답 수', 'Correct') : t('판정', 'Result'), 18, 620, dim, 'center')
   txt(1509, 242, t('누적 정답률', 'Accuracy'), 19, 690, fg, 'right')
@@ -281,21 +285,28 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
     c.save()
     rect(57, y - Math.min(75, pitch * .47222), 1486, Math.min(150, pitch * .94444), '#262a31', 13 * scale)
     const size = Math.min(1, scale * 1.17)
-    txt(82, y - 14 * scale, model.name, 22 * size, 730, color, 'left', 204)
+    const identity=model.rankingLabel
+    if(identity){
+      txt(82,y-27*scale,identity.base,22*size,730,color,'left',351)
+      txt(82,y,identity.variant,19*size,600,fg,'left',351)
+      txt(82,y+27*scale,identity.who,18*size,600,dim,'left',183)
+      txt(553,y-15*scale,identity.reasoning,22*size,730,color,'center',196)
+    }else txt(82, y - 14 * scale, model.name, 22 * size, 730, color, 'left', 204)
     const recent = live ? Math.min(revealed, cursor + 1 - (finished(verdict) ? 0 : 1)) : revealed
     for (let k = 0; k < 7; k++) {
-      const i = recent - 7 + k, x = 92 + k * 28, s = row[i]?.status
-      if (i >= 0 && finished(s)) mark(x, y + 19 * scale, s, 8.5 * scale)
-      else dot(x, y + 19 * scale, 7.6 * scale, '#424952')
+      const i = recent - 7 + k, x = identity?282+k*23:92+k*28, s = row[i]?.status
+      const markY=y+(identity?27:19)*scale
+      if (i >= 0 && finished(s)) mark(x, markY, s, 8.5 * scale)
+      else dot(x, markY, 7.6 * scale, '#424952')
     }
-    const x = 327, w = 721, len = w * sum / cap, before = w * (sum - delta) / cap
+    const x = tokenX, w = 1048-tokenX, len = w * sum / cap, before = w * (sum - delta) / cap
     const baseline = y - 16 * scale
-    txt(x, baseline, numberText(rows[m]), 29 * size, 710, fg, 'left', model.schedule ? 210 : 420)
+    txt(x, baseline, numberText(rows[m]), 29 * size, 710, fg, 'left', ranked?195:model.schedule ? 210 : 420)
     if (model.schedule) {
       // The configured schedule stays fixed as the number of active requests falls.
-      const center = 636, width = 174 * size
-      rect(center - width / 2, baseline - 15 * scale, width, 30 * scale, '#303740', 8 * scale, '#45515e')
-      txt(center, baseline, model.schedule, 18 * size, 660, fg, 'center', width - 16 * size)
+      const center = ranked?553:636, width = 174 * size, tagY=ranked?y+17*scale:baseline
+      rect(center - width / 2, tagY - 15 * scale, width, 30 * scale, '#303740', 8 * scale, '#45515e')
+      txt(center, tagY, model.schedule, 18 * size, 660, fg, 'center', width - 16 * size)
     }
     if (model.current != null) txt(model.schedule ? 808 : 720, baseline, t('실시간 ', 'Live ') + '#' + String(model.current + 1).padStart(3, '0'), 18 * size, 660, color, 'center', 140)
     if (!summary && !first) {
@@ -342,7 +353,7 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
   const highlighted = first || summary ? -1 : active
   rows.forEach(({ model }, m) => {
     const y = gridY + (m + .5) * rowPitch
-    txt(69, y, model.name, 19 * rowScale, 680, model.color, 'left', 158)
+    txt(69, y, model.rankingLabel?.short??model.name, 19 * rowScale, 680, model.color, 'left', 158)
   })
   const compact = groups.some(g => g.width < 62)
   if (compact) {

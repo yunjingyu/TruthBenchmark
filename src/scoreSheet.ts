@@ -57,7 +57,7 @@ export class ScoreSheet{
   const columns=b.pack.items.flatMap((q,i)=>this.tab===null||q.category===this.tab?[i]:[])
   const comparing=models.length>1
   const tabs=categories.map((c,i)=>'<button data-tab="'+i+'" aria-pressed="'+(this.tab===c)+'">'+(c===null?t('전체 ','All ')+b.size:esc(Object.hasOwn(names,c)?names[c]:c))+'</button>').join('')
-  const labels=models.map(m=>'<strong style="color:'+m.color+'" title="'+esc(m.name)+'">'+esc(m.name)+'</strong>').join('')
+  const labels=models.map(m=>'<strong style="color:'+m.color+'" title="'+esc(m.name)+'">'+esc(m.rankingLabel?.short??m.name)+'</strong>').join('')
   el.innerHTML=`<div class="ssHead"><b>${b.size+t('문항 채점표',' questions')}</b><div class="ssTabs">${tabs}</div><button class="ssClose" type="button" aria-keyshortcuts="Escape" title="Esc">${icon('ChevronUp',18)}${t('채점표 접기','Collapse')}</button></div>
    <div class="ssLegend">${comparing?'<span class="less">＋ '+t('적게 사용','Fewer')+'</span><span class="more">− '+t('많이 사용','More')+'</span>':t('생성 토큰','Generated tokens')}
    ${models.length>2?'<label>'+t('기준 ','Reference ')+'<select>'+models.map((m,i)=>'<option value="'+i+'" '+(i===this.ref?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select></label>':''}
