@@ -88,7 +88,6 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks .rkSchedule[data-exec="parallel"]{color:#86ffe5;background:#003b32;border-color:#248e76}
 .tbRanks .rkSchedule[data-exec="independent"]{color:#e2ccff;background:#332451;border-color:#8770ac}
 .tbRanks .rkSchedule[data-exec="unknown"]{color:#c8d1d1;background:#172828;border-color:#577070}
-.tbRanks .rkRunHead .rkSchedule{margin-right:.35em}
 .tbRanks .rkStats span:not(.rkSchedule)+span:before{content:'·';margin-right:.47em;font-weight:800}
 .tbRanks .rkGauge{height:.96cqw;border-radius:2em;background:#22403e;box-shadow:inset 0 2px 5px #0008;margin-top:.32cqw}
 .tbRanks .rkGauge i{position:relative;display:block;height:100%;min-width:0;background:linear-gradient(var(--tone),var(--light) 65%,var(--tone));border-radius:inherit;box-shadow:inset 0 1px 3px white,0 0 .62cqw var(--glow)}
@@ -109,15 +108,10 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks .rkStamp{background:var(--atlas) center bottom/100% 899% no-repeat}
 
 .tbRanks .rkDetails{margin:0 2% 1.5cqw;padding:1.2cqw 1.55cqw;font-size:clamp(13px,1.1cqw,17px);border-color:color-mix(in srgb,var(--light),black 55%)}
-.tbRanks .rkDetailHead,.tbRanks .rkUser{display:flex;align-items:center;gap:.4em}
+.tbRanks .rkDetailHead{display:flex;align-items:center;gap:.4em}
 .tbRanks .rkDetailHead{justify-content:space-between;font-size:1.14em}
-.tbRanks .rkDetailHead .rkUser{margin-right:auto;padding:0;font-size:.94em}
 .tbRanks .rkDetailHead+.rkFacts{margin-top:.65em}
 .tbRanks .rkDismiss{font-size:1.4em;background:transparent;border:none;width:1.4em;height:1.4em;padding:0}
-.tbRanks .rkUser{font-weight:700;color:var(--mint);padding:.5em 0}
-.tbRanks .rkRunHead{display:grid;align-items:center;grid-template-columns:1fr 10% 17% auto auto;gap:1em;border-top:1px solid #305551;padding:.8em 0;overflow-wrap:anywhere}
-.tbRanks .rkRunHead strong{color:var(--tone)}
-.tbRanks .rkRunHead small{margin-top:4px;font-size:.89em}
 .tbRanks .rkFacts{display:grid;grid-template-columns:repeat(3,1fr);padding:1em 0;background:#0004;border-radius:9px}
 .tbRanks .rkFacts section{padding:0 1.3em;min-width:0}
 .tbRanks .rkFacts section+section{border-left:1px solid #34524d}
@@ -130,7 +124,6 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
  .tbRanks .rkGo{font-size:11px}
  .tbRanks .rkActions{gap:1cqw}
  .tbRanks .rkSearch{flex:1}
- .tbRanks .rkRunHead{gap:.5em}
  .tbRanks .rkStats{font-size:11px}
  .tbRanks .rkFacts{grid-template-columns:1fr 1fr}
  .tbRanks .rkFacts section:last-child{grid-column:1/-1;border:none;margin-top:1em}
@@ -145,8 +138,6 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
  .tbRanks .rkActions,.tbRanks .rkOrder{flex-wrap:wrap}
  .tbRanks .rkTop{padding-bottom:1.5cqw}
  .tbRanks .rkOrder button{min-width:13cqw;font-size:12px}
- .tbRanks .rkRunHead{grid-template-columns:1fr 1fr}
- .tbRanks .rkRunHead>div:first-child{grid-column:1/-1}
  .tbRanks .rkGo .rkOwner{max-width:24cqw}
 }
 @media(max-width:760px){.rankDialog .rkPack{display:none}.rankDialog #closeModal{margin-left:auto}}
@@ -244,17 +235,13 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks #rkGroup[aria-pressed=true]{color:#3de4c7;border-color:#0bbca0}
 
 .tbRanks .rkName{grid-template-columns:minmax(0,1fr)}
-.tbRanks :is(.rkTitle,.rkStats,.rkGauge,.rkAccuracy,.rkGo,.rkRunHead>div){min-width:0}
+.tbRanks :is(.rkTitle,.rkStats,.rkGauge,.rkAccuracy,.rkGo){min-width:0}
 .tbRanks .rkTitle strong{min-width:0;padding-right:.12em}
 .tbRanks .rkTitle b{flex:none}
 .tbRanks .rkStats span{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .tbRanks .rkRow[data-branch=true]{cursor:pointer}
 .tbRanks .rkGo .rkVariants{grid-column:span 2;color:var(--mint);border-color:#39cbb6}
 .tbRanks .rkVariants[aria-expanded=true] svg{transform:rotate(180deg)}
-.tbRanks .rkLeaf{margin:12px 0 0 6px;border-left:2px solid #297061;padding-left:14px;overflow-wrap:anywhere}
-.tbRanks .rkLeaf>strong{display:block;color:var(--mint);margin-bottom:6px}
-.tbRanks .rkRunHead{grid-template-columns:minmax(0,1fr) 10% 14% auto auto auto;gap:.7em;font-size:14px}
-.tbRanks .rkRunHead button{padding-inline:.6em}
 .tbRanks [data-pick][aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
 .tbRanks #rkChosen:not(:empty){display:flex;gap:6px;flex-wrap:wrap;padding:10px 2% 0}
 .tbRanks #rkChosen button{max-width:100%;font-size:13px;color:var(--mint);height:30px;white-space:nowrap}
@@ -268,10 +255,6 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks .rkEntry[data-tier=line] .rkName{grid-template-columns:34% 66%}
 .tbRanks .rkEntry[data-tier=line] .rkVariants{grid-column:3/-1}
 @container(max-width:1000px){
- .tbRanks .rkRunHead{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:12px}
- .tbRanks .rkRunHead>div:first-child{grid-column:1/-1}
- .tbRanks .rkRunHead>div:nth-child(3){grid-column:span 2}
- .tbRanks .rkRunHead button{font-size:11px;padding:0 .1em;gap:2px}
  .tbRanks .rkGo button{padding-inline:.12em;gap:.1em}
 }
 
@@ -312,7 +295,6 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks .rkEntry[data-tier=line] .rkAccuracy span{font-size:12px}
 .tbRanks .rkEntry[data-tier=line] .rkInline{display:flex;overflow:hidden;white-space:nowrap}
 .tbRanks #rkPanel,.tbRanks .rkEntry{scroll-margin-top:62px}
-.tbRanks .rkEntry .rkUser{margin:.6em 0;color:var(--mint)}
 @container(max-width:900px){
  .tbRanks .rkViews{gap:6px}
  .tbRanks .rkViews .rkOrder{display:flex;flex-wrap:nowrap;transform:none;width:100%;max-width:none;margin:0}
@@ -330,4 +312,52 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
  .tbRanks .rkChoices strong{max-width:8em}
  .tbRanks .rkEntry .rkAccuracy span{font-size:11px}
  .tbRanks .rkViews .rkSort{max-width:100%}
+}
+
+/* Each parent has its own podium, independent of its world position. */
+.tbRanks .rkDetailHead strong small{display:inline-block;margin-left:.6em;color:var(--mint);font-size:.85em}
+.tbRanks .rkSubNav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:8px 0 4px}
+.tbRanks .rkSubNav button{flex:none;font-size:13px;border-color:#41665f}
+.tbRanks .rkSubNav [aria-pressed=true]{color:var(--mint);border-color:#19c9a9;background:#0f4038}
+.tbRanks .rkSubNav small{color:inherit;opacity:.8}
+.tbRanks .rkStandings{margin-top:8px}
+.tbRanks .rkRun{--metal:#d3f6ee;--edge:#335651}
+.tbRanks .rkRun[data-medal="1"]{--metal:#ffe786;--edge:#c49334}
+.tbRanks .rkRun[data-medal="2"]{--metal:#b5eeff;--edge:#4eb8d3}
+.tbRanks .rkRun[data-medal="3"]{--metal:#ffcca4;--edge:#cc8659}
+.tbRanks .rkRunHead{display:grid;align-items:center;grid-template-columns:7% minmax(0,1fr) minmax(148px,19%) auto auto auto;gap:10px;border-top:1px solid #2b514e;padding:9px 1.2% 9px 0;font-size:14px;overflow-wrap:anywhere}
+.tbRanks .rkRun:not([data-medal=line]) .rkRunHead{position:relative;isolation:isolate;min-height:76px;border:1px solid var(--edge);border-radius:8px;margin-bottom:7px;background:#011916;overflow:hidden}
+.tbRanks .rkRun:not([data-medal=line]) .rkRunHead::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--atlas) center 85.32%/100% 412.39% no-repeat;mask-image:linear-gradient(90deg,#000,#0009 5%,transparent 11%,transparent 86%,#000a);opacity:.9}
+.tbRanks .rkRun[data-medal="1"] .rkRunHead::before{background-position:center 50.157%;background-size:100% 344.44%}
+.tbRanks .rkRun[data-medal="3"] .rkRunHead::before{filter:sepia(1) saturate(2.65) hue-rotate(-22deg)}
+.tbRanks .rkPosition{text-align:center;font:italic 900 18px/1 "Segoe UI",sans-serif;color:var(--metal);text-shadow:0 2px 4px #000}
+.tbRanks .rkRun:not([data-medal=line]) .rkPosition{font-size:clamp(21px,2.3cqw,34px);text-shadow:0 2px 4px #000,0 0 14px var(--edge)}
+.tbRanks .rkRunName,.tbRanks .rkRunScore{min-width:0}
+.tbRanks .rkRunName strong{font-size:1.04em}
+.tbRanks .rkRunScore{text-align:right;padding-right:.5em}
+.tbRanks .rkRunScore strong{font-size:1.25em;color:var(--metal)}
+.tbRanks .rkRunHead small{margin-top:4px;font-size:.89em}
+.tbRanks .rkRunHead button{padding-inline:.65em;font-size:.93em}
+.tbRanks .rkRunName small span{display:inline-block;word-break:keep-all;max-width:100%}
+.tbRanks .rkRunName button{display:inline;border:0;background:none;color:#88eada;padding:0;height:auto;font-size:1em;white-space:normal;overflow-wrap:anywhere}
+.tbRanks .rkRunName button:hover{text-decoration:underline}
+.tbRanks .rkRunName .rkSchedule{margin-inline:.3em}
+.tbRanks .rkConfigBox{padding:6px 0 12px}
+.tbRanks .rkAverages{font-size:13px;color:var(--muted);padding-top:10px;border-top:1px solid #31534e}
+@container(max-width:960px){
+ .tbRanks .rkRunHead{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:11px;font-size:13px}
+ .tbRanks .rkPosition{grid-area:1/1;justify-self:start}
+ .tbRanks .rkRunName{grid-area:1/1/2/3;padding-left:49px}
+ .tbRanks .rkRunScore{grid-area:1/3;padding:0}
+ .tbRanks .rkRunHead>button{padding:0 3px;gap:4px;height:34px}
+}
+@container(max-width:520px){
+ .tbRanks .rkRunHead{padding:9px 6px;gap:6px 4px;font-size:12px}
+ .tbRanks .rkRunName{padding-left:35px}
+ .tbRanks .rkRunName small{font-size:11px}
+ .tbRanks .rkRunScore strong{font-size:1.12em}
+ .tbRanks .rkRunHead>button{gap:2px;font-size:11px}
+ .tbRanks .rkRunHead>button svg{width:13px}
+ .tbRanks .rkRunHead>.rkConfig svg{display:none}
+ .tbRanks .rkRun[data-medal] .rkPosition{font-size:17px}
 }

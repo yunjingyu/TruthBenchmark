@@ -33,6 +33,12 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.7 · Rankings within each model
+
+- Each model card now shows the first run under the current sort, including derivatives. Highest-bit accuracy averages remain in the details.
+- Open a model to see ranked runs, then choose an edition to rank just those runs. Ties share a place. Submission numbers distinguish similar entries.
+- Benchmark and Performance lists now distinguish world rank from rank within the model.
+
 ## 1.5.6 · Model families and comparison controls
 
 - Both world rankings group runs by main model name. Open Qwen4 to see individual sizes, editions, formats and hardware. The card shows the leading original configuration for the current sort, or a derivative if no original qualifies. Accuracy averages runs at the highest primary weight bit width within each configuration.

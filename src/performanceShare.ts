@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
 import {signIn,connectedAccount} from './community'
-import {representatives} from './community/rank.mjs'
+import {modelPlaces} from './community/rank.mjs'
 import {Result,good,rate,summary,settings,tasks,menu,removePerformance} from './performanceRun'
 
 type Public=Record<string,any>
@@ -60,19 +60,14 @@ function matchEntry(all:Entry[],r:Result,v:Public){
  const matches=all.filter(x=>x.number<=0&&['avg','tokens','conv','struct','prose','chat','chars','chatTokens','GB'].every(k=>x.row[k]===v[k]))
  return matches.length===1?matches[0]:undefined
 }
-type Place={rank:number,individual:boolean}
+type Place={world:number,local:number}
 function placements(board:Public[]){
- const rows=board.filter(r=>Number.isFinite(r.avg)).sort((a,b)=>b.avg-a.avg)
+ const runs=board.map((r,i)=>({...r,issue:i+1,header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw}}}))
+ const places=modelPlaces(runs,'avg','p16')
  const result=new Map<Public,Place>()
- const leaders=representatives(rows.map((r,i)=>({row:r,issue:r.issue??i,header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw}}})))
- let individual=0,world=0
- rows.forEach((r,i)=>{
-  if(!i||rows[i-1].avg!==r.avg)individual=i+1
-  result.set(r,{rank:individual,individual:true})
- })
- leaders.forEach(({row},i)=>{
-  if(!i||leaders[i-1].row.avg!==row.avg)world=i+1
-  result.set(row,{rank:world,individual:false})
+ board.forEach((row,i)=>{
+  const place=places.get(i+1)
+  if(place)result.set(row,place)
  })
  return result
 }
@@ -140,8 +135,9 @@ export class PerformanceRanks {
   else if(published){
    if(place){
     state='ranked'
-    text=(place.individual?t('개별 ','Run '):t('월드 ','World '))+'#'+place.rank
-    hint=place.individual?t('평균 디코드 · 개별 기록 순위','Mean decode · individual results'):t('평균 디코드 · 모델별 최고 기록 순위','Mean decode · best per model')
+    text=place.world?t('월드 ','World ')+'#'+place.world:t('모델 내 ','In model ')+'#'+place.local
+    hint=t('평균 디코드 · 모델 내 ','Mean decode · within model ')+'#'+place.local
+    if(place.world)hint+=' · '+t('월드 ','World ')+'#'+place.world
    }else{text=t('등록 완료','Published');hint=t('평균 디코드를 측정하지 않은 기록입니다.','Mean decode was not measured.')}
   }else if(linked){
    const stale=linked.created&&Date.now()-Date.parse(linked.created)>900000

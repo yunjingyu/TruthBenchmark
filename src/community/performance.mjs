@@ -51,11 +51,9 @@ export async function performanceRanks(host,ko,load){
  }
  const records=rows.map((r,i)=>({...r,...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
   header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu},engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
- const groups=list=>list.map(r=>({...r,group:[r]}))
  const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
  const settings=r=>`<section class="speedSettings">${esc([r.user?'@'+r.user:'—',r.original?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
     ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>`
- const run=r=>`<small>@${esc(r.user)} · ${esc(r.gpu)} · ${esc(r.draft)} · ${esc(r.date)}</small></div><div>${value(r,'avg')} tok/s</div><div>TTFT ${value(r,'ttft')} ms</div>`
  function view(list){
   if(list.length===1)return details(list[0],k=>value(list[0],k))
   const head=list.map(r=>'<th>'+esc(r.model)+'<br>'+esc([r.quant,r.gpu,r.draft,r.user].join(' · '))+' #'+r.issue+'</th>').join('')
@@ -67,5 +65,5 @@ export async function performanceRanks(host,ko,load){
   }).join('')+'</tbody></table></div>'
  }
  const updated=rows.map(r=>r.date).sort().at(-1)
- await rankings(host,async()=>({records,updated}),{t,performance:{cols,units,groups,settings,run,view}})
+ await rankings(host,async()=>({records,updated}),{t,performance:{cols,units,settings,view}})
 }
