@@ -16,9 +16,10 @@ import './community.css'
 
 const pref='truth:community:1', job='truth:send:', receipt='truth:submitted:'
 type Profile={model:string,server:string,public:Record<string,any>}
-type Preferences={challenge?:boolean,automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
+type Preferences={privateSystem?:boolean,challenge?:boolean,automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
 const read=(key:string)=>JSON.parse(localStorage.getItem(key)||'null')
 const prefs=():Preferences=>read(pref)??{enabled:false,user:'',answers:false,automatic:true,profiles:[]}
+export const privateSystem=()=>prefs().privateSystem===true
 const keys=(pre:string)=>Object.keys(localStorage).filter(x=>x.startsWith(pre))
 const gh=(action:string,payload:any={})=>invoke<any>('community_github',{action,payload})
 const serverKey=(url:string)=>digest(url.trim().replace(/\/+$/,''))
@@ -41,11 +42,11 @@ async function reserve(id:string){
  if(current&&r.user===current.user)localStorage.setItem(job+id,JSON.stringify({...current,gist:r.gist,online:!current.finished&&!current.offline,msg:''}))
 }
 const discoveries=new Map<string,Promise<{profile:Record<string,any>}>>()
-function discover(server:string,url:string,model:string,key:string){
- const id=JSON.stringify([server,model,key])
+function discover(server:string,url:string,model:string,key:string,fingerprint:boolean){
+ const id=JSON.stringify([server,model,key,fingerprint])
  let req=discoveries.get(id)
  if(!req){
-  req=invoke<{profile:Record<string,any>}>('community_discover',{url,key,model}).finally(()=>discoveries.delete(id))
+  req=invoke<{profile:Record<string,any>}>('community_discover',{url,key,model,fingerprint}).finally(()=>discoveries.delete(id))
   discoveries.set(id,req)
  }
  return req
@@ -57,26 +58,36 @@ export function pendingCommunityRun(id:string){
 
 export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey=''){
  const c=prefs(),r=line.run
- if(read(receipt+r.id)||!c.enabled||(pack.hash!==PACK&&!c.challenge)||!packLength(pack.hash)||!r.settings||r.archive)return
- if(r.imported||r.settings.start!==0||r.settings.end!==packLength(pack.hash)-1||!c.user)return
- const ticket=epoch
+ if(!packLength(pack.hash)||!r.settings||r.imported||r.archive||read(receipt+r.id))return
+ const ticket=epoch,key=job+r.id
  const server=await serverKey(baseURL(url)),override=c.profiles.find(x=>x.model===r.model&&x.server===server)
- const key=job+r.id
- if(!override&&!c.automatic){if(resume&&read(key))localStorage.removeItem(key);return}
- if(resume&&!read(key))return
+ const eligible=c.enabled&&!!c.user&&(pack.hash===PACK||c.challenge)&&r.settings.start===0&&r.settings.end===packLength(pack.hash)-1&&(override||c.automatic)
+ const auto=!!eligible&&(!resume||!!read(key))
+ if(!auto&&read(key))localStorage.removeItem(key)
+ if(resume&&!r.environment&&!auto)return
  try{
+ let detected:Record<string,any>
+ try{
+  if(auto&&!override)toast(t('모델·실행 장치 확인 중 · 처음에는 파일 해시 계산에 시간이 걸려요.','Detecting hardware and model. The first file hash may take a moment.'))
+  detected=(await discover(server,url,r.model,apiKey,auto&&!override)).profile
+ }catch(e){
+  if(auto&&!override)throw e
+  detected={capture:'missing'}
+ }
+ const env=await invoke<Record<string,any>|null>('save_environment',{id:r.id,profile:detected,resume})
+ if(env)r.environment=env
+ if(!auto)return
  let profile
  if(override){
   for(const f of [override.public.file,override.public.binary])if(f&&!(await invoke('community_unchanged',{sha:f.sha})))throw Error(t('파일 변경 · 설정에서 파일을 다시 선택하세요.','File changed. Select it again in Settings.'))
-  profile=visibleProfile(override.public)
+  profile=visibleProfile({...override.public,capture:'manual'})
  }else{
-  toast(t('모델·실행 장치 확인 중 · 처음에는 파일 해시 계산에 시간이 걸려요.','Detecting hardware and model. The first file hash may take a moment.'))
-  const info=await discover(server,url,r.model,apiKey)
-  profile=visibleProfile(info.profile)
-  if(profile.file&&Number.isSafeInteger(info.profile.params)&&info.profile.params>0)profile.params=info.profile.params
+  profile=visibleProfile(detected)
+  if(profile.file&&Number.isSafeInteger(detected.params)&&detected.params>0)profile.params=detected.params
   if(profile.file&&profile.params)profile.bpw=Number((8*profile.file.bytes/profile.params).toFixed(5))
   if(!profile.name||!profile.engine)throw Error('No public model metadata')
  }
+ profile=rankingProfile(profile,!!c.privateSystem)
  requireModelName(profile.name)
  if(ticket!==epoch||!prefs().enabled)return
  if(resume){
@@ -93,7 +104,8 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
  localStorage.setItem(key,JSON.stringify({user:c.user,header,server,created:Date.now(),msg:''}))
  if(!navigator.onLine){const j=read(key);localStorage.setItem(key,JSON.stringify({...j,offline:true}));return}
  await reserve(r.id)
- }catch(e){if(resume)localStorage.removeItem(key);status(r.id,String(e));toast(t('커뮤니티 등록 대기 · ','Community pending · ')+String(e))}
+ }catch(e){if(!auto){toast(t('실행 환경 저장 실패 · ','Environment not saved · ')+String(e));return}
+ if(resume)localStorage.removeItem(key);status(r.id,String(e));toast(t('커뮤니티 등록 대기 · ','Community pending · ')+String(e))}
 }
 export function finishCommunity(line:Line){
  const id=line.run.id,j=read(job+id)
@@ -279,7 +291,9 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
   if(!name||!app||!/^\d+\.\d+\.\d+$/.test(app))throw Error(t('저장된 모델 ID 또는 앱 버전을 확인할 수 없어 공개하지 않았습니다.','Saved model ID or app version unavailable. Nothing was published.'))
   const quant=name.match(/(?:^|[ ·._-])((?:NV|MX)?FP[48]|BF16|FP16|INT[48]|I?Q[1-8](?:_(?:K(?:_[SML])?|[01]|XXS|XS|S|M|L|NL))?)(?=$|[ ·.-])/i)?.[1]?.toUpperCase()
   if(r.settings.execution==='independent'&&!r.settings.lanes)throw Error(t('독립 실행 수가 남아 있지 않습니다.','Independent lane count unavailable.'))
-  report=legacyReport(r,app,{name,quant},rows)
+  const snapshot=r.environment
+  const profile=snapshot?rankingProfile(visibleProfile({...snapshot,name,quant:snapshot.quant||quant}),privateSystem()):{name,quant}
+  report=legacyReport(r,app,profile,rows)
  }
  const stats=await validate(report)
  if(!prior){
@@ -297,6 +311,8 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
 }
 type SavedReport=Awaited<ReturnType<typeof savedReport>>
 async function publishSaved(r:Run,j:SavedReport){
+ const {capture}=j.header.profile as {capture?:string}
+ if(!j.prior&&privateSystem()&&capture&&capture!=='private')throw Error(t('공개 설정이 변경됐습니다. 다시 열어 주세요.','Sharing preferences changed. Reopen this record.'))
  if(submitting(r.id)||(!j.prior&&submitted(r.id)))throw Error(t('등록 상태가 변경됐습니다.','Submission changed.'))
  active.add(r.id)
  try{
@@ -341,7 +357,7 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
  const withdraw=manage&&!receiptAtOpen.closed
  notice.textContent=manage?(withdraw?t('이 기록만 순위에서 내립니다. 로컬 기록과 공개 Gist는 남습니다.','Withdraw only this submission. Local records and the public Gist remain.'):t('기존 공개 내용을 그대로 복원합니다.','Restore the original submission.')):
   include?t('공개한 최종 답변은 GitHub 이력에 남습니다. 추론과 GPQA 답변은 제외합니다.','Final answers persist in GitHub history. Reasoning and GPQA answers are excluded.'):
-  t('모델명, 실행 설정, 문항별 측정값과 답변 해시만 GitHub에 공개합니다. 답변과 추론 원문은 비공개입니다.','GitHub will show the model, settings, metrics and answer hashes. Answers and reasoning stay private.')
+  t('모델명, 실행 설정, 문항별 측정값과 답변 해시를 GitHub에 공개합니다. 답변과 추론 원문은 비공개입니다.','GitHub will show the model, settings, metrics and answer hashes. Answers and reasoning stay private.')
  let ref:RankingRef|null=null,prepared:SavedReport|undefined,login=''
  const fail=(e:unknown)=>{if(live())status.textContent=String(e).replace(/^Error: /,'')}
  async function prepare(connect=false){
@@ -367,6 +383,7 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
     prepared=await savedReport(r,login,include,live)
     if(!live())return
     const {model,stats,attachment}=prepared
+    if(!prepared.prior&&r.environment&&!privateSystem())notice.textContent+=' '+t('측정 당시 확인된 시스템 정보도 공개합니다.','Includes the system details recorded at measurement time.')
     identity.textContent=packName(r.pack)+' · '+model+' · '+stats.correct+' / '+packLength(r.pack)
     if(attachment){
      const detail=document.createElement('details'),summary=document.createElement('summary')
@@ -396,9 +413,18 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
  void prepare()
 }
 
+// Remove environment fields before the session header is pinned on GitHub.
+function rankingProfile(p:Record<string,any>,hide:boolean){
+ if(!hide)return p
+ const out:any=modelProfile(p)
+ if(p.params!=null)out.params=p.params
+ out.capture='private'
+ out.engine='—'
+ return out
+}
 function visibleProfile(p:Record<string,any>){
  const out:any=modelProfile(p)
- for(const key of ['engine','version','commit','cuda','kv','draft','context','binary','hardware'])if(p[key]!=null)out[key]=p[key]
+ for(const key of ['engine','version','commit','cuda','kv','draft','context','binary','hardware','capture','slots','effortDefault','thinkingDefault'])if(p[key]!=null)out[key]=p[key]
  return out
 }
 const noOffers='truth:world:no-offers'
@@ -432,9 +458,10 @@ async function savePreferences(p:Preferences){
  if(p.enabled&&!p.user)throw Error(t('먼저 GitHub에 로그인하세요.','Sign in to GitHub first.'))
  epoch++
  await update(p.enabled)
+ epoch++ // Invalidate jobs that started while the native setting was changing.
  localStorage.setItem(pref,JSON.stringify(p))
  for(const k of keys(job)){
-  if(!p.enabled||before.user!==p.user||before.answers&&!p.answers||(!p.challenge&&read(k)?.header?.pack!==PACK))localStorage.removeItem(k)
+  if(!p.enabled||(p.privateSystem&&!before.privateSystem)||before.user!==p.user||before.answers&&!p.answers||(!p.challenge&&read(k)?.header?.pack!==PACK))localStorage.removeItem(k)
  }
 }
 export function offerAfterRun(lines:Line[]){
@@ -515,8 +542,8 @@ export function joinWorld(run?:Run,next?:()=>void){
  }
 }
 function scopeNote(){
- return t('Truth 200과 별도로 동의한 Challenge 150 전체 실행은 시작할 때 GitHub 계정, 모델명·용량·해시, 실행 환경과 설정을 공개하고 완료 시 문항별 측정값과 답변 해시를 등록합니다. 원격 장비 등 확인하지 못한 정보는 생략합니다.',
- 'Full Truth 200 runs and opted-in Challenge 150 runs publish your GitHub account, model name, size, hashes, hardware and settings at start, then metrics and answer hashes at completion. Unavailable details are omitted.')
+ return t('Truth 200과 별도로 동의한 Challenge 150 전체 실행은 시작할 때 GitHub 계정, 모델명·용량·해시, 공개 범위에 따른 환경과 실행 설정을 공개하고 완료 시 문항별 측정값과 답변 해시를 등록합니다. 원격 장비 등 확인하지 못한 정보는 생략합니다.',
+ 'Full Truth 200 runs and opted-in Challenge 150 runs publish your GitHub account, model name, size, hashes, settings and any shared system information at start, then metrics and answer hashes at completion. Unavailable details are omitted.')
 }
 
 export function communitySettings(records:Run[]){
@@ -526,6 +553,8 @@ export function communitySettings(records:Run[]){
  const receiptRows=keys(receipt).map(k=>read(k)).map(x=>'#'+Number(x.issue)+' · '+esc(x.name)+(x.size?' · '+Math.ceil(x.size/1024)+' KiB':''))
  dialog(t('설정','Settings'),'<section class="stack padded cm"><div class="flow"><strong>'+t('월드 랭킹','World rankings')+'</strong><button id="cs-auth">GitHub · '+esc(p.user||t('로그인','Sign in'))+'</button></div>'+
  '<small>'+cliNote()+'</small><div id="cs-login" role="status"></div>'+
+ '<label class="check"><input id="cs-private-system" type="checkbox" '+(p.privateSystem?'checked':'')+'>'+t('랭킹 등록 시 시스템 정보 비공개','Hide system information in ranking submissions')+'</label>'+
+ '<small>'+t('기본은 공개입니다. 체크하면 새 등록에서 GPU·CPU·RAM·OS·드라이버·엔진·KV·초안 설정을 제외합니다. 모델, 추론 설정과 결과는 공개됩니다. 기존 공개 기록은 유지되며 대기 중인 자동 등록은 취소됩니다.','Shared by default. Check to omit hardware, OS, drivers, engine, KV and draft settings from new submissions. Model, reasoning settings and results stay public. Pending automatic submissions are cancelled. Existing public records stay unchanged.')+'</small>'+
  '<label class="check"><input id="cs-enabled" type="checkbox" '+(p.enabled?'checked':'')+'>'+t('월드 랭킹 연동 · 결과 자동 등록','World rankings · auto-submit results')+'</label>'+
  '<div id="cs-sharing" class="stack"><small>'+scopeNote()+'</small>'+
  '<label class="check"><input type="checkbox" id="cs-challenge" '+(p.challenge?'checked':'')+'>'+t('Truth Challenge 150 전체 실행도 자동 등록','Also submit full Truth Challenge 150 runs')+'</label>'+
@@ -562,8 +591,12 @@ export function communitySettings(records:Run[]){
  const x=attachments[k]
  input(k+'-out').textContent=x?k==='hardware'?x.gpu:((x.bytes/1e9).toFixed(2)+' GB · '+x.sha.slice(0,12)):'—'
  }
- input('preview').textContent=JSON.stringify(p.profiles.map(x=>visibleProfile(x.public)),null,2)
+ input('preview').textContent=p.profiles.map(x=>{
+  const v=rankingProfile(visibleProfile(x.public),input('private-system').checked)
+  return [v.name,v.quant,v.hardware?.gpu,v.engine==='—'?'':v.engine,v.kv,v.draft].filter(Boolean).join(' · ')
+ }).join('\n')
  }
+ input('private-system').onchange=refresh
  refresh()
  input('profile').onchange=()=>{
  const x=p.profiles[+input('profile').value]
@@ -614,6 +647,7 @@ export function communitySettings(records:Run[]){
  }
  input('save').onclick=async()=>{
  try{
+ p.privateSystem=input('private-system').checked
  p.enabled=enabled.checked;p.challenge=p.enabled&&input('challenge').checked;p.answers=p.enabled&&input('answer').checked;p.automatic=input('auto').checked
  if(p.enabled&&!p.user)await connect()
  if(!enabled.isConnected||!modal().open)return

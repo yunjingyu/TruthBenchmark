@@ -435,7 +435,7 @@ pub async fn performance_share(login:String,action:String,id:String,row:Value,nu
             return Ok(Value::Null)
         }
         if existing.is_some()||number!=0{return Err("Record already submitted".into())}
-        let allowed="suite date model quant bpw GB gpu cpu ram os driver engine draft kv context slots seed avg peak ttft tokens conv struct prose chat chars chatTokens p4 p8 p16 p32 p64 p128 c1 c2 c4 c8 c16 sampling acceptance";
+        let allowed="suite date model quant bpw GB gpu cpu ram os driver engine draft kv context slots seed avg peak ttft tokens conv struct prose chat chars chatTokens p4 p8 p16 p32 p64 p128 c1 c2 c4 c8 c16 sampling acceptance capture thinking effort appliedEffort appliedThinking";
         if action=="hide"&&login=="yunjingyu"&&row==json!({"withdraw":true}) {
         } else if action=="publish"&&row["suite"]=="truth-performance-v1"&&row.to_string().len()<4096 {
             for (key,v) in row.as_object().ok_or("Invalid result")? {

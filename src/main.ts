@@ -2,7 +2,7 @@ import {subset,projectAttempts,type Scope} from './packScope'
 import type {Line} from './domain'
 import {guide} from './guide'
 import {setPerformanceRanking,openPerformance,perfBusy} from './performance'
-import {scheduleLabel,rankingIdentity,displayModelName} from './community/rank.mjs'
+import {scheduleLabel,rankingIdentity,displayModelName,inferenceFields,environmentFields} from './community/rank.mjs'
 import './style.css'
 import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
@@ -78,12 +78,13 @@ async function library(){
 function inferenceSummary(run:Run){
  const s=run.settings
  if(!s)return '<small>'+t('추론 설정 기록 없음','Inference settings not recorded')+'</small>'
- const x=s.extra??{},kwargs=x.chat_template_kwargs as Record<string,unknown>|undefined
- const flag=kwargs?.enable_thinking
+ const x=s.extra??{}
+ const entry=ranking?.entries.find(e=>'community-'+e.record.issue===run.id)?.record
+ const env=entry?.header.profile??run.environment
  const fallback=run.rankingLabel?t('미기록','Not recorded'):t('서버 기본','Server default')
  const rows=[
-  [t('생각 모드','Thinking'),flag===true?t('켜기','On'):flag===false?t('끄기','Off'):fallback],
-  [t('추론 강도','Reasoning effort'),x.reasoning_effort??fallback],
+  ...inferenceFields(s,env,t,entry),
+  ...(env?environmentFields(env,t).filter(([,v]:any[])=>v!=null):[]),
   [t('최대 토큰','Max tokens'),x.max_completion_tokens??s.max_tokens],
   [t('기본 시드','Base seed'),x.seed===null||x.seed===false?t('생략','Omitted'):s.seed],
   ['Temperature',s.temperature],['Top P',s.top_p],['Top K',x.top_k??fallback],['Min P',x.min_p??fallback]

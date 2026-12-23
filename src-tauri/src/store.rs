@@ -625,7 +625,7 @@ fn observation(raw: &Value, shared: bool, size:usize) -> Res<Value> {
             "predicted_n",
             "prompt_n",
             "cached_tokens",
-            "reasoning_tokens",
+            "reasoning_tokens", "applied_effort", "applied_thinking",
             "draft_proposed",
             "draft_accepted",
             "verify_rounds",
@@ -683,6 +683,39 @@ fn insert_attempt(conn: &Connection, id: &str, obs: &Value, detail: Option<Vec<u
     Ok(())
 }
 
+fn persist_environment(conn:&Connection,id:&str,profile:&Value,resume:bool)->Res<Value>{
+    let mut meta=user_meta(conn,id)?;
+    let previous=&meta["environment"];
+    if resume && previous.is_null(){return Ok(Value::Null)}
+    if !resume && !previous.is_null(){return Err("Environment already recorded".into())}
+    let mut env=json!({});
+    for k in ["capture","engine","version","kv","context","draft","cuda","quant","effortDefault","thinkingDefault"] {
+        if let Some(v)=profile[k].as_str().filter(|v|!v.is_empty()&&v.len()<=160&&!v.chars().any(char::is_control)){
+            env[k]=json!(v);
+        }
+    }
+    if let Some(n)=profile["slots"].as_u64(){env["slots"]=json!(n)}
+    let hw=&profile["hardware"];
+    for k in ["cpu","os","gpu"] {
+        if let Some(v)=hw[k].as_str().filter(|v|!v.is_empty()&&v.len()<=160&&!v.chars().any(char::is_control)){
+            env["hardware"][k]=json!(v);
+        }
+    }
+    for k in ["ram","speed"] {
+        if let Some(n)=hw[k].as_u64(){env["hardware"][k]=json!(n)}
+    }
+    if resume && previous!=&env {env=json!({"capture":"mixed"});}
+    meta["environment"]=env.clone();
+    conn.execute("UPDATE runs SET meta=?1 WHERE id=?2",params![meta.to_string(),id]).map_err(err)?;
+    Ok(env)
+}
+#[cfg_attr(not(target_os="linux"),tauri::command)]
+pub async fn save_environment(db:State<'_, Db>, id:String, profile:Value, resume:bool)->Res<Value>{
+    db.task(move |s|{
+        let conn=lock(&s.writer)?;
+        persist_environment(&conn,&id,&profile,resume)
+    }).await
+}
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn save_run(db: State<'_, Db>, meta: Value, app: tauri::AppHandle) -> Res<()> {
     db.task(move |s| {
@@ -878,6 +911,21 @@ mod tests {
             "answer":"private","prompt":"private","more":{"secret":"private","draft_accepted":4}})
     }
 
+    #[test]
+    fn environment_is_local_and_changes_on_resume_are_marked(){
+        let conn=memory();
+        let r=quick();
+        let id=r["id"].as_str().unwrap();
+        insert_run(&conn,&r).unwrap();
+        let p=json!({"capture":"local","engine":"Basalt","hardware":{"os":"Linux","uuid":"omit"},"url":"omit","key":"omit"});
+        let env=persist_environment(&conn,id,&p,false).unwrap();
+        assert_eq!(env,json!({"capture":"local","engine":"Basalt","hardware":{"os":"Linux"}}));
+        let saved=user_meta(&conn,id).unwrap();
+        assert_eq!(saved["environment"],env);
+        assert!(metadata(&saved,true).unwrap().get("environment").is_none());
+        assert_eq!(persist_environment(&conn,id,&p,true).unwrap(),env);
+        assert_eq!(persist_environment(&conn,id,&json!({"capture":"missing"}),true).unwrap(),json!({"capture":"mixed"}));
+    }
     #[test]
     fn only_completed_answers_and_real_limits_are_live_observations() {
         let answer = json!({"text":"A","reasoning":""});

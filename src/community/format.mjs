@@ -46,7 +46,7 @@ export function cleanSettings(s){
 }
 export function metrics(a){
  const row={}
- for(const k of ['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens']){
+ for(const k of ['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','applied_effort','applied_thinking','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens']){
   const v=a[k]??a.more?.[k]
   if(v!=null&&(typeof v==='number'||['status','finish','source'].includes(k)))row[k]=typeof v==='number'?Math.round(v*1000)/1000:v
  }
@@ -98,9 +98,17 @@ export function modelProfile(p){
  if(out.file)delete out.sizeBytes
  return out
 }
+// Saved runs keep the legacy trust level. Never add a current file hash or current host.
+export function recordedProfile(p){
+ const out=modelProfile(p)
+ if(!p.capture)return out
+ for(const k of ['capture','engine','version','cuda','kv','draft','context','slots','hardware','effortDefault','thinkingDefault'])
+  if(p[k]!=null)out[k]=p[k]
+ return out
+}
 export function legacyReport(run,app,profile,rows){
  if(!packLength(run.pack)||run.archive||!run.settings)throw Error('Original full run required')
  const header={schema:1,legacy:true,app,grader:'legacy',nonce:crypto.randomUUID(),pack:run.pack,
-  mode:run.mode,settings:cleanSettings(run.settings),profile:modelProfile(profile),answers:false}
+  mode:run.mode,settings:cleanSettings(run.settings),profile:recordedProfile(profile),answers:false}
  return {header,online:false,duration:null,rows}
 }

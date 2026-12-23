@@ -565,6 +565,17 @@ impl Metrics {
     fn read(&mut self, event: &Value) {
         let usage = &event["usage"];
         let timings = &event["timings"];
+        // Only explicit effective values, never a request echo or token-count guess.
+        if let Some(code)=event.pointer("/effective_settings/reasoning_effort")
+            .or_else(||event.get("effective_reasoning_effort")).and_then(Value::as_str)
+            .and_then(crate::discovery::effort_code){
+            self.more.insert("applied_effort".into(),json!(code));
+        }
+        if let Some(on)=event.pointer("/effective_settings/chat_template_kwargs/enable_thinking")
+            .or_else(||event.pointer("/effective_settings/enable_thinking"))
+            .or_else(||event.get("effective_enable_thinking")).and_then(Value::as_bool){
+            self.more.insert("applied_thinking".into(),json!(u8::from(on)));
+        }
         // Latest server sample wins when per-token timing events are enabled.
         self.tokens = count(usage, &["completion_tokens", "output_tokens"])
             .or_else(|| count(timings, &["predicted_n"]))
@@ -1128,6 +1139,16 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn only_report_explicit_effective_settings(){
+        let mut metrics=Metrics::default();
+        metrics.read(&json!({"reasoning_effort":"high","usage":{"reasoning_tokens":8}}));
+        assert!(!metrics.more.contains_key("applied_effort"));
+        metrics.read(&json!({"effective_settings":{"reasoning_effort":"medium","enable_thinking":false,"api_key":"omit"}}));
+        assert_eq!(metrics.more["applied_effort"],3);
+        assert_eq!(metrics.more["applied_thinking"],0);
+        assert!(!metrics.more.contains_key("api_key"));
+    }
     #[test]
     fn address_and_controls() {
         assert_eq!(

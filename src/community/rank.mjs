@@ -74,20 +74,53 @@ function modelParts(p){
  return parts
 }
 const model=p=>modelParts(p).full
-// Use only the public inference fields. Missing effort is distinct from explicit 'none'.
-export function reasoningLabel(settings,t){
- const extra=settings?.extra,effort=extra?.reasoning_effort
- const flag=extra?.chat_template_kwargs?.enable_thinking
- const label=['none','minimal','low','medium','high','xhigh','max'].includes(effort)?effort:''
- const thinking=flag===true?t('생각 켜짐','Thinking on'):flag===false?t('생각 꺼짐','Thinking off'):''
- return [label,thinking].filter(Boolean).join(' · ')||t('미기록','Not recorded')
+const efforts=['none','minimal','low','medium','high','xhigh','max']
+function choice(v,t){
+ if(v==='unsupported')return t('미지원','Unsupported')
+ if(v==='none')return t('꺼짐 (none)','Off (none)')
+ if(v==='on'||v===true)return t('켜짐','On')
+ if(v==='off'||v===false)return t('꺼짐','Off')
+ return v
+}
+function requested(value,def,p,t){
+ if(value!=null)return choice(value,t)
+ if(!p?.capture)return t('미기록','Not recorded')
+ if(def==='unsupported')return choice(def,t)
+ return t('서버 기본','Server default')+(def?' · '+choice(def,t):'')
+}
+export function reasoningLabel(settings,t,p){
+ const x=settings?.extra, flag=x?.chat_template_kwargs?.enable_thinking
+ if(x?.reasoning_effort==null&&flag!=null)return t('생각 ','Thinking ')+choice(flag,t)
+ return requested(x?.reasoning_effort,p?.effortDefault,p,t)
+}
+export function inferenceFields(s,p,t,record={}){
+ const x=s?.extra
+ const rows=[
+  [t('추론 강도 요청','Requested effort'),requested(x?.reasoning_effort,p?.effortDefault,p,t)],
+  [t('생각 모드 요청','Requested thinking'),requested(x?.chat_template_kwargs?.enable_thinking,p?.thinkingDefault,p,t)]]
+ for(const [key,title] of [['applied_effort',t('서버 적용 강도','Effective effort')],['applied_thinking',t('서버 적용 생각 모드','Effective thinking')]]){
+  const obs=record[key]
+  if(obs?.values?.length)rows.push([title,obs.values.map(v=>choice(key==='applied_effort'?efforts[v]:!!v,t)).join(', ')+' ('+obs.count+'/'+obs.total+')'])
+ }
+ if(p?.capture&&!record.applied_effort&&!record.applied_thinking)rows.push([t('서버 적용값','Effective settings'),t('서버 보고 없음','Not reported')])
+ return rows
+}
+export function environmentFields(p,t){
+ const hw=p?.hardware||{},missing=t('미기록','Not recorded')
+ if(p?.capture==='private')return [[t('시스템 정보','System'),t('비공개','Private')]]
+ if(p?.capture==='mixed')return [[t('시스템 정보','System'),t('재개 시 환경 변경','Changed on resume')]]
+ return [
+  [t('확인 방법','Source'),({local:t('로컬 서버 대조','Matched local server'),server:t('서버 API','Server API'),manual:t('지정 프로필','User profile')})[p?.capture]],
+  ['GPU',hw.gpu||missing],[t('엔진','Engine'),p.engine&&p.engine!=='Unknown'?[p.engine,p.version].filter(Boolean).join(' '):missing],
+  ['KV',p.kv||missing],[t('초안','Draft'),p.draft],[t('문맥 길이','Context'),p.context],[t('슬롯','Slots'),p.slots],
+  ['CUDA',p.cuda],['CPU',hw.cpu||missing],['RAM',[hw.ram?fmt(hw.ram/2**30)+' GiB':null,hw.speed?hw.speed+' MT/s':null].filter(Boolean).join(' · ')||missing],['OS',hw.os||missing]]
 }
 export function rankingIdentity(record,t){
  const {profile,settings}=record.header
  const {base,edition,tag,bitsLabel}=modelParts(profile)
  const variant=[edition,tag||t('양자화 미기록','Format not recorded'),bitsLabel].filter(Boolean).join(' · ')
  const who='#'+record.issue+' @'+record.user
- const reasoning=reasoningLabel(settings,t)
+ const reasoning=reasoningLabel(settings,t,profile)
  const short='#'+record.issue+' · '+reasoning
  const label=[who,t('추론 ','Reasoning ')+reasoning,base,variant].join(' · ')
  return {base,variant,who,reasoning,short,label}
@@ -305,7 +338,7 @@ export async function rankings(host,read,actions={}){
  }
  function choices(){
   const list=new Set([...candidates,...comparison.values()])
-  el('.rkChoices').innerHTML=[...list].map(r=>'<button data-add="'+r.issue+'" aria-pressed="'+comparison.has(r.issue)+'"><b>'+(comparison.has(r.issue)?'✓':'＋')+'</b><span>'+esc(model(r.header.profile))+'<small>'+esc(['@'+r.user,speed?r.draft:t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t),r.header.profile.hardware?.gpu,r.header.profile.engine,speed&&!r.original?r.date:'#'+(r.original||r.issue)].filter(Boolean).join(' · '))+'</small><strong>'+esc(scoreText(r,order.value))+'</strong></button>').join('')||t('조건에 맞는 기록이 없습니다.','No matching runs.')
+  el('.rkChoices').innerHTML=[...list].map(r=>'<button data-add="'+r.issue+'" aria-pressed="'+comparison.has(r.issue)+'"><b>'+(comparison.has(r.issue)?'✓':'＋')+'</b><span>'+esc(model(r.header.profile))+'<small>'+esc(['@'+r.user,speed?r.draft:t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile),r.header.profile.hardware?.gpu,r.header.profile.engine,speed&&!r.original?r.date:'#'+(r.original||r.issue)].filter(Boolean).join(' · '))+'</small><strong>'+esc(scoreText(r,order.value))+'</strong></button>').join('')||t('조건에 맞는 기록이 없습니다.','No matching runs.')
  }
  select.onclick=()=>pickerOpen(picker.hidden)
  picker.onclick=e=>{
@@ -459,7 +492,7 @@ export async function rankings(host,read,actions={}){
    const branch=t('하위 순위','Rankings')+' ('+r.children.length+')'
    const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
    const info=speed?[tag,p.hardware?.gpu,p.engine,p.draft]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
-   if(!speed&&r.header.settings?.extra?.reasoning_effort)info.splice(1,0,t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t))
+   if(!speed&&(p.capture||r.header.settings?.extra?.reasoning_effort||r.header.settings?.extra?.chat_template_kwargs))info.splice(1,0,t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
    if(name!==variantName)info.unshift(variantName.startsWith(name)?variantName.slice(name.length).replace(/^[- ·]+/,''):variantName)
    const companion=second?col[second]+' '+scoreText(r,second):''
    const caption=companion||(k==='accuracy'?counts(r):col[k])
@@ -530,8 +563,7 @@ export async function rankings(host,read,actions={}){
 
  function publicSettings(r){
   if(speed)return speed.settings(r)
-  const {header:h}=r,p=h.profile,s=h.settings||{},hw=p.hardware||{},x=s.extra||{}
-  const missing=t('미기록','Not recorded')
+  const {header:h}=r,p=h.profile,s=h.settings||{},x=s.extra||{}
   const yes=b=>b==null?null:b?t('켜짐','On'):t('꺼짐','Off')
   const block=(name,pairs)=>'<section><h4>'+name+'</h4><dl>'+pairs.filter(([,v])=>v!=null&&v!=='').map(([label,v])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl></section>'
   return '<div class="rkFacts">'+
@@ -543,22 +575,18 @@ export async function rankings(host,read,actions={}){
     [t('시작 시드','Base seed'),x.seed===false||x.seed===null?t('미전송','Not sent'):s.seed]
    ])+block(t('샘플링','Sampling'),[
     [t('온도','Temperature'),s.temperature],['Top P',s.top_p],['Top K',x.top_k],['Min P',x.min_p],
-    [t('추론 강도','Reasoning effort'),x.reasoning_effort??missing],[t('생각 모드','Thinking'),yes(x.chat_template_kwargs?.enable_thinking)??missing],
+    ...inferenceFields(s,p,t,r),
     [t('반복 페널티','Repeat penalty'),x.repetition_penalty??x.repeat_penalty],
     [t('빈도 페널티','Frequency penalty'),x.frequency_penalty],[t('존재 페널티','Presence penalty'),x.presence_penalty],
     [t('스트리밍','Streaming'),yes(x.stream)]
-   ])+block(t('실행 환경','Environment'),[
-    ['GPU',hw.gpu||missing],[t('엔진','Engine'),[p.engine,p.version].filter(Boolean).join(' ')||missing],
-    ['KV',p.kv||missing],[t('초안','Draft'),p.draft],[t('문맥 길이','Context'),p.context],
-    ['CUDA',p.cuda],['CPU',hw.cpu],['RAM',hw.ram?fmt(hw.ram/2**30)+' GiB':null],['OS',hw.os]
-   ])+'</div>'
+   ])+block(t('실행 환경','Environment'),environmentFields(p,t))
  }
  function runLine(r,place){
   const p=r.header.profile,k=order.value
   const badge=place<=3?place:'line'
   const issue=speed?r.original:r.issue
   const meta=speed?[r.gpu,r.engine,r.draft,r.date]:[mode(r.header),p.hardware?.gpu,p.engine]
-  if(!speed)meta.unshift(t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t))
+  if(!speed)meta.unshift(t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
   if(issue)meta.unshift(t('제출 #','Submission #')+issue)
   const caption=companionKey?col[companionKey]+' '+scoreText(r,companionKey):k==='accuracy'?counts(r):col[k]
   return `<div class="rkRun" data-issue="${r.issue}" data-medal="${badge}">

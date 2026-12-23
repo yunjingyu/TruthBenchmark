@@ -1,6 +1,6 @@
 import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
-import {signIn,connectedAccount} from './community'
+import {signIn,connectedAccount,privateSystem} from './community'
 import {modelPlaces} from './community/rank.mjs'
 import {Result,good,rate,summary,settings,tasks,menu,removePerformance} from './performanceRun'
 
@@ -16,7 +16,7 @@ function describe(r:Result){
   model:label(p.name&&p.name!=='Unnamed model'?p.name:r.model),quant:label(p.quant),
   bpw:p.bpw?Number(Number(p.bpw).toFixed(2)):null,GB:p.sizeBytes?Number((p.sizeBytes/1e9).toFixed(2)):null,
   gpu:label(gpu.slice(0,2).join(' · ')),driver:label(gpu[2]),cpu:label(w.cpu||p.cpu),os:label(w.os||p.os),
-  ram:label([ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',m?.speed&&'RAM '+m.speed+' MT-s'].filter(Boolean).join(' ')),
+  ram:label([ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',(m?.speed||w.speed)&&'RAM '+(m?.speed||w.speed)+' MT-s'].filter(Boolean).join(' ')),
   engine:label([p.engine,p.version].filter(Boolean).join(' ')),draft:label(p.draft),kv:label(p.kv),
   context:Number(p.context)||null,slots:Number(p.slots)||null,avg:base?metric(s.avg):null,
   peak:base?metric(s.peak):null,ttft:base&&s.first!=null?Math.round(s.first):null,tokens:base?s.total:null,
@@ -36,7 +36,23 @@ function describe(r:Result){
   row[x.key]=metric(rate(x))
   if(x.key in tasks&&v?.draft_proposed&&v.draft_accepted!=null)row.acceptance[x.key]=Number((100*v.draft_accepted/v.draft_proposed).toFixed(2))
  }
+ if(p.capture){
+  row.capture=p.capture
+  row.effort=p.effortDefault||'default'
+  // Official Performance task validation checks every request against the fixed plan.
+  row.thinking='off'
+  const answers=r.rows.flatMap(x=>x.answers)
+  for(const [key,dest] of [['applied_effort','appliedEffort'],['applied_thinking','appliedThinking']]){
+   const codes=answers.map(a=>a.more?.[key]).filter((x):x is number=>x!=null&&Number.isInteger(x))
+   if(codes.length)row[dest]=[...new Set(codes)].sort().join(',')+' ('+codes.length+' of '+answers.length+')'
+  }
+ }
  return row
+}
+// The ranking schema requires each label. Use its missing-value marker.
+function submission(row:Public){
+ if(!privateSystem())return row
+ return {...row,capture:'private',effort:'default',gpu:'—',driver:'—',cpu:'—',os:'—',ram:'—',engine:'—',draft:'—',kv:'—',context:null,slots:null}
 }
 function unavailable(r:Result,v:Public){
  if(r.state!=='done'||r.rows.length!==r.plan.keys.length||!r.rows.length||!r.rows.every(good))
@@ -212,12 +228,12 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
     out.textContent=t('공개된 기록이 없습니다. 내리기를 해제하면 개인 기록만 삭제할 수 있습니다.','No public entry. Uncheck withdrawal to delete only the local result.')
    }else if(match){
     mode='restore'
-    box.innerHTML='<p>'+t('기존 기록을 월드 랭킹에 다시 공개할까요?','Republish this result to world rankings?')+'</p>'
+    box.innerHTML='<p>'+t('기존 공개 정보 그대로 월드 랭킹에 복원할까요?','Restore the original public result with its original details?')+'</p>'
    }else{
     const reason=unavailable(r,v)
     if(reason){out.textContent=reason;return}
     mode='publish'
-    box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.')+'</small>'
+    box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+(privateSystem()?t('GitHub에 모델, 측정 수치와 샘플링 설정을 공개합니다. 시스템 정보와 답변 원문은 제외합니다.','Only the model, metrics and sampling settings will be published on GitHub. System details and answers are excluded.'):t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.'))+'</small>'
    }
   }catch(e){if(live()){mode='retry';out.textContent=String(e)}}
   finally{checking=false;if(live())sync()}
@@ -235,7 +251,7 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
   if(useRemote)out.textContent=mode==='remove'?t('내리는 중…','Withdrawing…'):t('등록 중…','Publishing…')
   try{
    if(useRemote){
-    if(mode==='publish'&&r&&v)await send(login,'publish',keyOf(r),v)
+    if(mode==='publish'&&r&&v)await send(login,'publish',keyOf(r),submission(v))
     else if(match&&(mode==='remove'||mode==='restore'))await withdraw(login,match)
     else throw Error(t('등록 상태를 다시 확인하세요.','Recheck publication status.'))
    }

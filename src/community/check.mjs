@@ -1,4 +1,4 @@
-import {packLength,sectionIndex,CHALLENGE,shareable,digest,cleanSettings,modelProfile} from './format.mjs'
+import {packLength,sectionIndex,CHALLENGE,shareable,digest,cleanSettings,modelProfile,recordedProfile} from './format.mjs'
 const assert=(ok,msg='Invalid run')=>{if(!ok)throw Error(msg)}
 const num=x=>Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER
 const int=x=>num(x)&&Number.isSafeInteger(x)
@@ -46,7 +46,7 @@ export async function validate(run){
  assert(h.schema===1&&packLength(h.pack)>0&&label(h.app)&&label(h.grader)&&typeof h.answers==='boolean'&&typeof online==='boolean'&&(legacy?duration===null:num(duration)&&duration>0))
  if(legacy){
   assert(!online&&!h.answers&&h.grader==='legacy'&&h.parent==null&&/^\d+\.\d+\.\d+$/.test(h.app),'Invalid legacy metadata')
-  assert(stable(h.profile)===stable(modelProfile(h.profile)),'Unexpected legacy profile')
+  assert(stable(h.profile)===stable(recordedProfile(h.profile)),'Unexpected legacy profile')
  }else assert(h.legacy===undefined&&h.grader!=='legacy')
  assert(typeof h.nonce==='string'&&/^[0-9a-f-]{36}$/.test(h.nonce)&&(h.parent==null||int(h.parent)))
  const {mode:m,settings:s,profile:p}=h
@@ -56,15 +56,28 @@ export async function validate(run){
  assert(int(s.seed)&&s.seed<=4294967295&&int(s.max_tokens)&&num(s.temperature)&&num(s.top_p)&&s.top_p<=1&&int(s.concurrency)&&s.concurrency>0&&['parallel','serial','independent'].includes(s.execution)&&(s.execution==='parallel'||s.concurrency===1))
  if(s.execution==='independent')assert(int(s.lanes)&&s.lanes>=1&&s.lanes<=256)
  assert(stable(s)===stable(cleanSettings(s)),'Unknown settings')
- keys(p,['name','quant','block','bpw','file','sizeBytes','binary','engine','version','commit','kv','draft','context','cuda','hardware','params'])
+ keys(p,['name','quant','block','bpw','file','sizeBytes','binary','engine','version','commit','kv','draft','context','cuda','hardware','params','slots','capture','effortDefault','thinkingDefault'])
  modelProfile(p)
  for(const [k,v] of Object.entries(p)){
   if(['file','binary'].includes(k)){keys(v,['sha','bytes','parts']);assert(hex(v.sha)&&int(v.bytes)&&v.bytes>0&&int(v.parts)&&v.parts>0)}
-  else if(k==='hardware'){keys(v,['cpu','ram','os','gpu']);assert(label(v.cpu)&&num(v.ram)&&label(v.os)&&label(v.gpu))}
+  else if(k==='hardware'){
+   keys(v,['cpu','ram','os','gpu','speed'])
+   if(!p.capture)assert(label(v.cpu)&&num(v.ram)&&label(v.os)&&label(v.gpu)&&v.speed==null)
+   else {
+    assert(['local','manual'].includes(p.capture)&&Object.keys(v).length>0)
+    for(const [key,val] of Object.entries(v))assert(['ram','speed'].includes(key)?int(val)&&val>0&&val<=(key==='speed'?100000:Number.MAX_SAFE_INTEGER):label(val)&&val.trim())
+   }
+  }
+  else if(k==='capture')assert(['local','server','manual','missing','mixed','private'].includes(v))
+  else if(k==='effortDefault')assert(p.capture&&['none','minimal','low','medium','high','xhigh','max','unsupported'].includes(v))
+  else if(k==='thinkingDefault')assert(p.capture&&['on','off','unsupported'].includes(v))
+  else if(k==='slots')assert(p.capture&&int(v)&&v>0&&v<=65536)
   else if(k==='sizeBytes')assert(int(v)&&v>0&&!p.file)
   else if(k==='bpw'||k==='params')assert(num(v)&&v>0)
   else assert(label(v))
  }
+ if(p.capture==='private')assert(p.engine==='—'&&Object.keys(p).every(k=>['name','quant','block','bpw','file','sizeBytes','params','engine','capture'].includes(k)))
+ if(p.capture==='mixed')assert(legacy&&Object.keys(p).every(k=>['name','quant','capture'].includes(k)))
  assert(label(p.name)&&p.name.trim()&&(legacy||label(p.engine)&&p.engine.trim()))
  if(p.file&&p.params)assert(Math.abs(p.bpw-p.file.bytes*8/p.params)<.001)
  assert(Array.isArray(rows)&&rows.length===packLength(h.pack)*m.count,'Incomplete benchmark')
@@ -73,7 +86,8 @@ export async function validate(run){
  const times=[],ttft=[],areas=[0,0,0,0]
  for(let i=0;i<rows.length;i++){
   const r=rows[i]
-  keys(r,['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens','answerHash','answer','points'])
+  keys(r,['idx','rep','seed','status','tokens','finish','source','elapsed_ms','first_ms','decode_tps','prefill_tps','prompt_tokens','prompt_n','predicted_n','prompt_ms','predicted_ms','reasoning_tokens','applied_effort','applied_thinking','draft_accepted','draft_proposed','verify_rounds','verify_ms','cached_tokens','answerHash','answer','points'])
+  for(const k of ['applied_effort','applied_thinking'])if(k in r)assert(int(r[k])&&r[k]<=(k==='applied_effort'?6:1))
   assert(r.idx===Math.floor(i/m.count)&&r.rep===i%m.count&&r.seed===((s.seed+r.idx+1000*r.rep)>>>0),'Missing, repeated or unexpected question / seed')
   const budget=h.pack===CHALLENGE?(r.idx<80?2048:r.idx<120?4096:8192):s.extra.max_completion_tokens??s.max_tokens
   const over=h.pack===CHALLENGE&&r.finish==='pack_tokens'&&r.tokens>budget
@@ -127,7 +141,12 @@ export async function validate(run){
  const outputRate=duration>0&&count!=null?count*1000/duration:null
  const inputRate=duration>0&&inputCount!=null?inputCount*1000/duration:null
  const key=await digest(stable([h.pack,legacy?'legacy/'+h.app:h.grader,m,s,p]))
- return {header:h,key,inputRate,outputRate,loops,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct*100/packLength(h.pack),tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
+ const applied={}
+ for(const k of ['applied_effort','applied_thinking']){
+  const codes=rows.map(r=>r[k]).filter(Number.isInteger)
+  if(codes.length)applied[k]={values:[...new Set(codes)],count:codes.length,total:rows.length}
+ }
+ return {header:h,key,...applied,inputRate,outputRate,loops,sharedAnswers:rows.filter(r=>!!r.answer).length,fingerprint:await digest(stable(hist)),output:await digest(stable(answers)),flags:[...flags],correct,areas,limits,accuracy:correct*100/packLength(h.pack),tokens:count,perCorrect:correct&&count?count/(m.count*correct):null,tts:median(times)/1000,ttft:ttft.length===rows.length?median(ttft):null,decode:dt?decode*1000/dt:null,prefill:pt?pre*1000/pt:null,duration}
 }
 export function median(a){
  const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length

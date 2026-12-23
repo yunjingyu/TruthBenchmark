@@ -33,6 +33,12 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.9 · Record the environment at run time
+
+- New benchmark runs save the detected inference environment locally. Later publication uses that snapshot. Resuming with different details marks the run as changed. Prior submissions remain unchanged.
+- Ranking settings distinguish requested values, server defaults and explicitly reported effective values. Missing hardware fields are independent.
+- **Settings → Hide system information in ranking submissions** excludes system details from new Benchmark and Performance submissions. When publishing, sharing these details is on by default. This does not enable auto-submit or answer sharing.
+
 ## 1.5.8 · Reasoning settings in ranking comparisons
 
 - Match each run by submission number and contributor. The dashboard keeps the model variant and quantization visible alongside its reasoning setting and request count.

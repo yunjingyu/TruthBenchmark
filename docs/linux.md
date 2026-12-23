@@ -1,10 +1,10 @@
 # Truth Benchmark for Linux x64
 
-Download **Truth-Benchmark-1.5.8-linux-x64** from [Releases](https://github.com/yunjingyu/TruthBenchmark/releases/latest). In the download folder, run
+Download **Truth-Benchmark-1.5.9-linux-x64** from [Releases](https://github.com/yunjingyu/TruthBenchmark/releases/latest). In the download folder, run
 
 ```sh
-chmod +x Truth-Benchmark-1.5.8-linux-x64
-./Truth-Benchmark-1.5.8-linux-x64
+chmod +x Truth-Benchmark-1.5.9-linux-x64
+./Truth-Benchmark-1.5.9-linux-x64
 ```
 
 The app opens in your browser. If it does not, use the full local address printed in the terminal. Keep it private. The server listens on 127.0.0.1 only. To change its port set `TRUTH_PORT`. To skip automatic browser launch set `TRUTH_NO_BROWSER=1`. Use **Quit** in Projects to stop the server and install any pending automatic update. Closing a browser tab leaves the server running. Keep the executable in a writable folder for updates.

@@ -17,7 +17,9 @@
 | 문제풀이 자동 등록 | 사용자가 연동을 켠 뒤 대상 전체 실행을 시작하면 계정, 모델, 설정과 공개 대상 환경 정보가 공개 Gist에 먼저 올라갑니다. 완주하면 문항별 결과와 제출 이슈가 추가됩니다. 중단해도 시작 Gist는 남을 수 있습니다. 오프라인 등으로 대기 중인 전송은 연결 후 재시도할 수 있습니다. Challenge 150은 별도로 켭니다. |
 | Truth Performance | 선택한 측정을 등록하면 공개 GitHub 이슈에 성능 요약이 게시됩니다. Real Chat 답변은 올리지 않습니다. |
 
-**시스템 정보는 등록할 때 기본 공개입니다.** 설정에 **랭킹 등록 시 시스템 정보 비공개**가 있는 버전에서는 이 항목을 체크하고 저장하면 새 등록에서 아래 표의 시스템 정보가 빠집니다. 이 옵션을 켜면 대기 중인 자동 등록이 취소됩니다. 기존 게시물이나 이미 전송된 내용은 바뀌지 않습니다. 복원하면 원래 공개 내용이 다시 표시됩니다. **1.5.8 등 이 옵션이 없는 버전에서는 시스템 정보 공개를 원하지 않으면 연동을 끄고 등록하지 마세요.** 시스템 정보를 숨겨도 제출자, 모델, 추론 설정과 결과는 공개됩니다.
+**시스템 정보는 등록할 때 기본 공개입니다.** 1.5.9부터 설정에서 **랭킹 등록 시 시스템 정보 비공개**를 체크하고 저장하면 새 등록에서 아래 표의 시스템 정보가 빠집니다. 이 옵션을 켜면 대기 중인 자동 등록이 취소됩니다. 기존 게시물이나 이미 전송된 내용은 바뀌지 않습니다. 복원하면 원래 공개 내용이 다시 표시됩니다. **1.5.8 등 이 옵션이 없는 버전에서는 시스템 정보 공개를 원하지 않으면 연동을 끄고 등록하지 마세요.** 시스템 정보를 숨겨도 제출자, 모델, 추론 설정과 결과는 공개됩니다.
+
+1.5.9부터 새 문제풀이를 시작하면 자동 등록 여부와 관계없이 확인된 환경을 해당 실행과 함께 PC에 저장합니다. 이 단계만으로 랭킹에 전송하지 않습니다. 기기에서 실행 기록을 제거하면 함께 저장한 환경도 제거됩니다. 내보내는 .truth 파일에는 이 환경 정보를 포함하지 않습니다. 서버가 명시한 추론 적용값은 응답 통계로 기록될 수 있습니다.
 
 ## 공개 항목
 
@@ -64,7 +66,9 @@ BaireDon maintains the rankings, limits submissions to designated fields for pub
 
 You can benchmark without publishing. Signing in alone does not publish your history. A saved benchmark is posted only on confirmation, using the recorded settings. With auto-submit enabled, a full run posts a public Gist at the start and adds results and an issue on completion. A cancelled run can leave its start Gist online. Pending submissions may retry when online. Challenge 150 has a separate opt-in. Truth Performance posts the selected summary in a public issue on confirmation.
 
-**System information is shared by default when publishing.** On versions with **Hide system information in ranking submissions**, check it in Settings and save to exclude system details from new submissions. Enabling this option cancels pending auto-submissions. Restoring a submission restores its original public data. On versions without this option, including 1.5.8, disable auto-submit and do not publish if you want to withhold system details.
+**System information is shared by default when publishing.** From 1.5.9, check **Hide system information in ranking submissions** in Settings and save to exclude system details from new submissions. Enabling this option cancels pending auto-submissions. Restoring a submission restores its original public data. On versions without this option, including 1.5.8, disable auto-submit and do not publish if you want to withhold system details.
+
+Starting with 1.5.9, new benchmarks save detected environment details with the run locally even when auto-submit is off. This alone does not publish a run. Removing the local run removes the snapshot. The .truth export excludes that snapshot. Response metrics may include explicitly reported effective reasoning settings.
 
 | Scope | Fields when available |
 | --- | --- |

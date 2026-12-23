@@ -33,7 +33,7 @@ export async function performanceRanks(host,ko,load){
   }
   const chat=r.sampling?.chat
   return `<div class="speedDetail"><h2>${esc(r.model)}　${esc(r.quant)} · ${n(r.bpw,2)} bpw · ${n(r.GB,2)} GB</h2>
-  <p>${esc([r.gpu,r.cpu,r.ram,r.os,r.engine,r.draft,r.kv+' KV',r.context+' ctx'].join('　·　'))}</p>
+  <p>${esc([...system(r),inference(r)].filter(Boolean).join('　·　'))}</p>
   <section class="speedStats">${['avg','peak','ttft','tokens'].map(j=>'<div>'+names[j]+'<b>'+value(j)+' <small>'+(j==='tokens'?'':unit(j))+'</small></b>'+(j==='avg'?'<i><b style="width:'+Math.min(100,100*r.avg/Math.max(r.avg,r.peak||0,1))+'%"></b></i>':'')+'</div>').join('')}</section>
   ${r.chat==null?'':`<section><h3>Real Chat　#001　<span>Navier–Stokes Equations</span></h3>
   <div class="speedChat"><b>${value('chat')} tok/s</b><span>${chat?esc('T '+chat[0]+' · Top-P '+chat[1]+' · Top-K '+chat[3]):''}</span><strong>${names.tokens}　${n(r.chatTokens,0)}</strong></div>${lengthGauge(r.chars,false,ko)}</section>`}
@@ -52,7 +52,15 @@ export async function performanceRanks(host,ko,load){
  const records=rows.map((r,i)=>({...r,...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
   header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu},engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
  const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
- const settings=r=>`<section class="speedSettings">${esc([r.user?'@'+r.user:'—',r.original?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Seed '+r.seed,r.gpu,r.cpu,r.ram,r.os,'Driver '+r.driver,r.date].join(' · '))}
+ const system=r=>r.capture==='private'?[t('시스템 정보 비공개','Private system')]:[r.gpu,r.cpu,r.ram,r.os,r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Driver '+r.driver]
+ const inference=r=>{
+  if(!r.thinking)return ''
+  const applied=(raw,values)=>raw?.replace(/^[0-6](?:,[0-6])*/,codes=>codes.split(',').map(code=>values[code]).join(', '))
+  return [t('추론 요청 · 서버 기본','Effort · server default')+(r.effort==='default'?'':' ('+r.effort+')'),t('생각 모드 요청 · 꺼짐','Thinking requested off'),
+   r.appliedEffort&&t('적용 강도 ','Effective effort ')+applied(r.appliedEffort,['none','minimal','low','medium','high','xhigh','max']),
+   r.appliedThinking&&t('적용 생각 모드 ','Effective thinking ')+applied(r.appliedThinking,['off','on'])].filter(Boolean).join(' · ')
+ }
+ const settings=r=>`<section class="speedSettings">${esc([r.user?'@'+r.user:'—',r.original?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),...system(r),inference(r),'Seed '+r.seed,r.date].filter(Boolean).join(' · '))}
     ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>`
  function view(list){
   if(list.length===1)return details(list[0],k=>value(list[0],k))

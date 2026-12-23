@@ -161,6 +161,9 @@ fn api_profile(model: &str, entry: &Value) -> Value {
         _ => "Unknown",
     };
     p["engine"] = json!(engine);
+    if let Some(v)=first(entry,&["/basalt/version","/engine_version","/meta/engine_version"]){version(&mut p,v)}
+    if let Some(n)=uint(&entry["total_slots"]).filter(|n|*n>0&&*n<=65536){p["slots"]=json!(n)}
+    set_kv(&mut p,entry["cache_type_k"].as_str(),entry["cache_type_v"].as_str());
     for n in [
         &entry["meta"]["n_ctx"],
         &entry["max_model_len"],
@@ -233,6 +236,7 @@ if(Test-Path -LiteralPath $smi){
  $gpu=@(& $smi --query-gpu=index,uuid,name,memory.total,driver_version '--format=csv,noheader,nounits' 2>$null)
  $busy=@(& $smi --query-compute-apps=pid,gpu_uuid '--format=csv,noheader,nounits' 2>$null)
 }
+$speed=Get-CimInstance Win32_PhysicalMemory | Select-Object -First 1 -ExpandProperty ConfiguredClockSpeed
 $perf=@{}
 if($env:TRUTH_PERF -eq '1'){
  $perf.memory=@(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { @{speed=$_.ConfiguredClockSpeed;type=$_.SMBIOSMemoryType} })
@@ -242,7 +246,7 @@ if($env:TRUTH_PERF -eq '1'){
  $perf.threads=$cpu.NumberOfLogicalProcessors
  if(Test-Path -LiteralPath $smi){$perf.links=@(& $smi --query-gpu=index,pcie.link.gen.current,pcie.link.width.current '--format=csv,noheader,nounits' 2>$null)}
 }
-@{perf=$perf;apps=$apps;cards=$gpu;busy=$busy;cpu=(Get-CimInstance Win32_Processor|Select-Object -First 1).Name;ram=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;os=(Get-CimInstance Win32_OperatingSystem).Caption}|ConvertTo-Json -Compress -Depth 5
+@{speed=$speed;perf=$perf;apps=$apps;cards=$gpu;busy=$busy;cpu=(Get-CimInstance Win32_Processor|Select-Object -First 1).Name;ram=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;os=(Get-CimInstance Win32_OperatingSystem).Caption}|ConvertTo-Json -Compress -Depth 5
 "#;
 #[cfg(windows)]
 async fn machine(port: u16, perf: bool) -> Option<Value> {
@@ -377,7 +381,8 @@ fn cli_profile(p: &mut Value, a: &Value) {
         Some("dmtp") => "DMTP",
         Some("mtp" | "draft-mtp") => "MTP",
         Some("dflash") => "DFlash",
-        Some("dflash2") => "DFlash 2",
+        Some("dflash2" | "df2" | "dflash-2") => "DFlash 2",
+        Some("rit-mtp" | "rit_mtp") => "RiT-MTP",
         Some("none") => "Off",
         Some("ngram" | "ngram-map-k" | "ngram-mod") => "N-gram",
         _ if flag(a, &["--mtp"]).is_some_and(|v| matches!(v, "1" | "on" | "true")) => "MTP",
@@ -438,19 +443,47 @@ fn hardware(host: &Value, app: &Value, entry: &Value) -> Option<Value> {
     if gpus.is_empty() || (uuids.is_empty() && gpus.len() != ids.len()) {
         return None;
     }
-    let cpu = host["cpu"].as_str()?.trim();
-    let ram = uint(&host["ram"])?;
-    let os = host["os"].as_str()?.trim();
     let mut gpu = gpus.join(" + ");
     if gpu.len() > 160 {
         gpu = format!("{} GPUs", gpus.len())
     }
-    if [cpu, os, gpu.as_str()].iter().any(|s| {
+    if [gpu.as_str()].iter().any(|s| {
         s.len() > 160 || s.is_empty() || s.chars().any(|c| c.is_control() || "<>\\/".contains(c))
     }) {
         return None;
     }
-    Some(json!({"cpu":cpu,"ram":ram,"os":os,"gpu":gpu}))
+    Some(json!({"gpu":gpu}))
+}
+// A missing GPU mapping does not invalidate the matched server's other fields.
+fn host_details(host:&Value, proc:&Value, entry:&Value)->Value {
+    let mut hw=hardware(host,proc,entry).unwrap_or_else(||json!({}));
+    for k in ["cpu","os"] {
+        if let Some(v)=host[k].as_str().map(str::trim).filter(|v|!v.is_empty()&&v.len()<=160&&!v.chars().any(|c|c.is_control()||"<>/\\".contains(c))) {
+            hw[k]=json!(v);
+        }
+    }
+    for k in ["ram","speed"] {
+        if let Some(v)=uint(&host[k]).filter(|v|*v>0 && (k!="speed"||*v<=100000)) {hw[k]=json!(v)}
+    }
+    hw
+}
+pub fn effort_code(s:&str)->Option<usize>{
+    ["none","minimal","low","medium","high","xhigh","max"].iter().position(|x| *x==s)
+}
+fn defaults(p:&mut Value,entry:&Value,props:&Value){
+    let params=&props["default_generation_settings"]["params"];
+    if entry.pointer("/capabilities/reasoning")==Some(&Value::Bool(false)) || entry["supports_reasoning"]==false {
+        p["effortDefault"]=json!("unsupported");
+    } else if let Some(v)=first(entry,&["/reasoning/default_effort","/default_reasoning_effort","/capabilities/reasoning/default_effort"])
+        .or_else(||params["reasoning_effort"].as_str()).filter(|s|effort_code(s).is_some()){
+        p["effortDefault"]=json!(v);
+    }
+    if entry["supports_thinking"]==false || entry.pointer("/capabilities/thinking")==Some(&Value::Bool(false)){
+        p["thinkingDefault"]=json!("unsupported");
+    }else if let Some(v)=entry["default_enable_thinking"].as_bool()
+        .or_else(||params.pointer("/chat_template_kwargs/enable_thinking").and_then(Value::as_bool)){
+        p["thinkingDefault"]=json!(if v {"on"}else{"off"});
+    }
 }
 fn disk_file(value: &str) -> Option<PathBuf> {
     let path = PathBuf::from(value);
@@ -506,19 +539,20 @@ pub async fn community_discover(
     url: String,
     key: String,
     model: String,
+    fingerprint: bool,
 ) -> Result<Value, String> {
-    if !community::enabled() {
+    if fingerprint && !community::enabled() {
         return Err("Sharing disabled".into());
     }
-    discover(app,url,key,model,false).await
+    discover(app,url,key,model,false,fingerprint).await
 }
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn performance_discover(app:tauri::AppHandle,url:String,key:String,model:String)->Result<Value,String>{
-    discover(app,url,key,model,true).await
+    discover(app,url,key,model,true,false).await
 }
 
-async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:bool)->Result<Value,String>{
+async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:bool,fingerprint:bool)->Result<Value,String>{
     let endpoint = runner::endpoint(&url, "models")?;
     let local = local(&endpoint);
     let (api, host) = tokio::join!(read_json(endpoint.clone(), &key), async {
@@ -531,6 +565,8 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
     let data = api.unwrap_or(Value::Null);
     let (hit, count) = matching(&data, &model);
     let mut p = api_profile(&model, hit.unwrap_or(&Value::Null));
+    p["capture"]=json!(if hit.is_some() {"server"}else{"missing"});
+    defaults(&mut p, hit.unwrap_or(&Value::Null), &Value::Null);
     if let Some(host) = host.filter(|_| hit.is_some() || count == 0) {
         let mut props = Value::Null;
         if endpoint.path() == "/v1/models"
@@ -561,17 +597,14 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
         }
         if let Some(proc) = select_app(&host, &model, count, &props) {
             cli_profile(&mut p, proc);
-            if let Some(hw) = hardware(&host, proc, hit.unwrap_or(&Value::Null)) {
-                p["hardware"] = hw
-            }
+            p["capture"]=json!("local");
+            let entry=hit.unwrap_or(&Value::Null);
+            defaults(&mut p,entry,&props);
+            let hw=host_details(&host,proc,entry);
+            if hw.as_object().is_some_and(|o|!o.is_empty()){p["hardware"]=hw}
+            if let Some(v)=first(&props,&["/kv_cache_dtype","/basalt/kv","/kv/active"]).and_then(kv){p["kv"]=json!(v)}
+            if let Some(n)=uint(&props["total_slots"]).filter(|n|*n>0&&*n<=65536){p["slots"]=json!(n)}
             if perf {
-                if let Some(s)=flag(proc,&["--drafter","--spec-type","--draft"]) {
-                    let mode=s.to_lowercase();
-                    if matches!(mode.as_str(),"rit-mtp"|"rit_mtp"|"df2"|"dflash-2"){
-                        let n=flag(proc,&["--spec","--draft-max"]).and_then(|x|x.parse::<u32>().ok()).map(|n|format!(" {n}")).unwrap_or_default();
-                        p["draft"]=json!(format!("{}{}", if mode.starts_with("rit") {"RiT-MTP"} else {"DFlash 2"},n));
-                    }
-                }
                 let mut info=host["perf"].clone();
                 if info.is_object() {
                     let mut links=Vec::new();
@@ -602,7 +635,7 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
                 let a = proc.clone();
                 let mut out = p.clone();
                 if let Ok(profile) = tauri::async_runtime::spawn_blocking(move || {
-                    add_files(&mut out, &a, &dir.join("fingerprints"),perf);
+                    add_files(&mut out, &a, &dir.join("fingerprints"),!fingerprint);
                     out
                 })
                 .await
@@ -612,7 +645,7 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
             }
         }
     }
-    if !perf && !community::enabled() {
+    if fingerprint && !community::enabled() {
         return Err("Sharing disabled".into());
     }
     Ok(json!({"profile":p,"local":local}))
@@ -666,6 +699,16 @@ mod tests {
             p,
             json!({"name":"b","engine":"Basalt Ogre","context":"131072","kv":"INT8","draft":"MTP 8"})
         );
+    }
+    #[test]
+    fn capture_partial_hardware_and_defaults_independently() {
+        let host=json!({"cpu":"CPU","os":"Linux","speed":5400,"busy":[],"cards":[],"uuid":"omit"});
+        assert_eq!(host_details(&host,&json!({"pid":1}),&Value::Null),json!({"cpu":"CPU","os":"Linux","speed":5400}));
+        let mut p=json!({});
+        defaults(&mut p,&json!({"default_reasoning_effort":"high","default_enable_thinking":false}),&Value::Null);
+        assert_eq!(p,json!({"effortDefault":"high","thinkingDefault":"off"}));
+        defaults(&mut p,&json!({"supports_reasoning":false}),&Value::Null);
+        assert_eq!(p["effortDefault"],"unsupported");
     }
     #[test]
     fn choose_matching_process_gpu() {
