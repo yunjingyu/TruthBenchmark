@@ -296,7 +296,7 @@ export class Session{
 }
 const field=(name:string,caption:string,value:number|undefined,attrs='')=>`<label>${caption}<input type="number" name="${name}" value="${value??''}" required ${attrs}></label>`
 const defaults:Settings={max_tokens:32768,temperature:1,top_p:.95,seed:1000}
-type ModelInfo={id:string,efforts:string[]|null,default:string|null}
+type ModelInfo={id:string,context?:number,efforts:string[]|null,default:string|null}
 const effortOptions=['none','minimal','low','medium','high','xhigh','max']
 type Options=Record<string,unknown>
 const isObject=(x:unknown):x is Options=>!!x&&typeof x==='object'&&!Array.isArray(x)
@@ -318,6 +318,7 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
     <label title="reasoning_effort">${t('추론 강도','Reasoning effort')}<select class="effort"><option value="">${server}</option>${effortOptions.map(v=>'<option>'+v+'</option>').join('')}<option value="@">${t('직접 입력','Custom')}</option></select></label>
     <label class="directEffort" hidden>reasoning_effort<input class="custom" autocomplete="off" spellcheck="false"></label>
    </div>
+   <small class="serverContext" hidden></small>
    <details class="sampling"><summary>${t('샘플링','Sampling')} <span></span></summary>
     <div class="sampleFields">
      ${numberField('temp','Temperature','min="0" step="any" required')}
@@ -392,6 +393,9 @@ function inference(host:HTMLElement,original:Settings|undefined,saved:Run[],sync
  if(original)return ()=>original
  host.addEventListener('modelInfo',event=>{
   const info=(event as CustomEvent<ModelInfo|undefined>).detail
+  const windowInfo=host.querySelector<HTMLElement>('.serverContext')!
+  windowInfo.hidden=!info?.context
+  windowInfo.textContent=info?.context?t('서버 문맥 한도 · ','Server context · ')+info.context.toLocaleString()+' tok':''
   supported=info?.efforts?[...new Set(info.efforts)]:effortOptions
   effort.replaceChildren(new Option(server+(info?.default?' · '+info.default:''),''),
    ...supported.map(v=>new Option(v,v)),new Option(t('직접 입력','Custom'),'@'))

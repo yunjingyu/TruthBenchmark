@@ -144,6 +144,16 @@ fn matching<'a>(data: &'a Value, model: &str) -> (Option<&'a Value>, usize) {
     let one = hits.next();
     (if hits.next().is_none() { one } else { None }, rows.len())
 }
+pub(crate) fn model_context(entry: &Value) -> Option<u64> {
+    // Prefer the running server's window to architectural maxima.
+    ["/default_generation_settings/n_ctx", "/n_ctx", "/max_model_len", "/context_length",
+     "/context_window", "/meta/n_ctx", "/meta/context_length", "/max_context_length",
+     "/max_context", "/max_position_embeddings"].iter()
+        .filter_map(|key| entry.pointer(key))
+        .filter_map(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
+        .find(|n| (1..=u32::MAX as u64).contains(n))
+}
+
 fn api_profile(model: &str, entry: &Value) -> Value {
     let mut p = json!({"name":model_label(model),"engine":"Unknown"});
     let owner = entry["owned_by"]
@@ -164,12 +174,8 @@ fn api_profile(model: &str, entry: &Value) -> Value {
     if let Some(v)=first(entry,&["/basalt/version","/engine_version","/meta/engine_version"]){version(&mut p,v)}
     if let Some(n)=uint(&entry["total_slots"]).filter(|n|*n>0&&*n<=65536){p["slots"]=json!(n)}
     set_kv(&mut p,entry["cache_type_k"].as_str(),entry["cache_type_v"].as_str());
-    for n in [
-        &entry["meta"]["n_ctx"],
-        &entry["max_model_len"],
-        &entry["context_length"],
-    ] {
-        context(&mut p, n);
+    if let Some(n) = model_context(entry) {
+        context(&mut p, &json!(n));
     }
     if let Some(size) = uint(&entry["meta"]["size"]) {
         p["sizeBytes"] = json!(size)

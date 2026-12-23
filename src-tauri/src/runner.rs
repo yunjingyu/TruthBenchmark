@@ -215,7 +215,7 @@ pub async fn models(url: String, key: String, details: Option<bool>) -> Result<V
                 .filter(|v|!v.trim().is_empty()&&v.len()<=64&&*v!="@").collect::<Vec<_>>());
         let default=reasoning.get("default_effort").or_else(||item.get("default_reasoning_effort"))
             .or_else(||item.pointer("/capabilities/reasoning/default_effort")).and_then(Value::as_str);
-        models.insert(id,json!({"id":id,"efforts":efforts,"default":default}));
+        models.insert(id,json!({"context":crate::discovery::model_context(item),"id":id,"efforts":efforts,"default":default}));
     }
     if details==Some(true){Ok(json!(models.into_values().collect::<Vec<_>>()))}
     else{Ok(json!(models.into_keys().collect::<Vec<_>>()))}

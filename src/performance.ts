@@ -2,7 +2,7 @@ import {manage,PerformanceRanks} from './performanceShare'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
-import {localApiPicker,bindLocalApi,baseURL,projectProfiles,profileOptions,saveProfile} from './profiles'
+import {localApiPicker,bindLocalApi,isLocal,baseURL,projectProfiles,profileOptions,saveProfile} from './profiles'
 import {ko,t,esc as h,dialog,modal,toast,icon,mark,workspaceTabs,opt} from './ui'
 import {defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
 import {single,compare,row} from './performanceView'
@@ -49,7 +49,7 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
  dialog('Truth Performance','<form class="padded pfconfig" id="pfsetup">'+(locked?'<strong>'+locked.map(x=>h(x.model)).join(' · ')+'</strong>':
  localApiPicker()+ '<details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('서버 저장 (키 제외)','Save profile without key')+'</label>')+
  '<fieldset><legend>'+t('공식 측정 항목','Official tasks')+'</legend>'+['conv','struct','prose','chat'].map(check).join('')+'</fieldset>'+
- '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'</legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
+ '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'<small id="pfctx"></small></legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
  '<div class="row">'+check('sustain')+'<input type="number" min="1" required class="smallnum" value="'+p.minutes+'" id="pfmin">'+t('분','min')+'<span class="gap"></span>Seed <input id="pfseed" type="number" min="0" max="4294967295" required value="'+p.seed+'" style="width:118px"></div>'+
  '<details '+(p.custom?'open':'')+'><summary>'+t('샘플링 · 실행 설정','Sampling options')+'</summary><label class="check"><input type="checkbox" id="pfcustom" '+(p.custom?'checked':'')+'>'+t('사용자 설정 적용','Use custom sampling')+'</label><div class="row">T<input class="smallnum" type="number" min="0" step="any" id="pft" value="'+option.temperature+'">Top-P<input class="smallnum" type="number" min="0" max="1" step="any" id="pfp" value="'+option.top_p+'">Max Tokens<input class="smallnum" type="number" min="1" max="4294967295" required id="pfmax" value="'+option.max_tokens+'"></div><div class="pair" style="flex-wrap:wrap">'+controls+'<label>'+t('추론','Thinking')+'<select id="pfthinking">'+opt('',t('기본','Default'),thinking==null)+opt('true',t('켜기','On'),thinking===true)+opt('false',t('끄기','Off'),thinking===false)+'</select></label><label>Reasoning effort<input id="pfeffort" value="'+h(typeof values.reasoning_effort==='string'?values.reasoning_effort:'')+'"></label></div></details>'+
@@ -61,6 +61,11 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
   const saved=prior?ps.find(x=>x.model===prior.model):undefined
   const fields=modal().querySelector<HTMLDetailsElement>('.endpointFields')!
   let previous='',ticket=0
+  let catalog:{id:string,context?:number}[]=[]
+  const showContext=()=>{
+   const n=catalog.find(m=>m.id===field('#pfmodel').value.trim())?.context
+   field('#pfctx').textContent=n?t(' · 서버 한도 ',' · Server limit ')+n.toLocaleString()+' tok':''
+  }
   const picker=bindLocalApi(r=>fill(r.url,r.model,ps.find(p=>p.id===picker.value)?.label||r.model),modal(),ps,saved?.id)
   function fill(url:string,model:string,label:string){
    ticket++
@@ -69,15 +74,23 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
    previous=field('#pfmodel').value=model
    field('#pflabel').value=label
    field('#pfmodels').replaceChildren()
+   catalog=[];showContext()
    fields.open=!url||!model
+   if(model&&url&&isLocal(url))queueMicrotask(()=>void lookup(false))
   }
   if(prior)fill(saved?.url||recentEndpoints.get(prior.id)||'',prior.model,prior.label)
-  field('#pfurl').oninput=()=>{ticket++;picker.value='';field('#pfkey').value='';field('#pfmodels').replaceChildren()}
-  field('#pfmodel').oninput=()=>{picker.value='';if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
-  field('#pfget').onclick=async()=>{
-   const task=++ticket;try{const a=await invoke<string[]>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value});if(ticket!==task)return
-    field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');if(!a.includes(field('#pfmodel').value)){field('#pfmodel').value=a[0]||'';field('#pflabel').value=''}}
-   catch(err){if(field('#pferr'))field('#pferr').textContent=String(err)}
+  field('#pfurl').oninput=()=>{ticket++;catalog=[];showContext();picker.value='';field('#pfkey').value='';field('#pfmodels').replaceChildren()}
+  field('#pfkey').oninput=()=>{ticket++;catalog=[];showContext()}
+  field('#pfmodel').oninput=()=>{showContext();picker.value='';if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
+  field('#pfget').onclick=()=>void lookup(true)
+  async function lookup(manual:boolean){
+   const task=++ticket;try{const found=await invoke<typeof catalog>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value,details:true});if(ticket!==task||!fields.isConnected)return
+    catalog=found
+    const a=found.map(m=>m.id)
+    showContext()
+    if(!manual)return
+    field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');if(!a.includes(field('#pfmodel').value)){field('#pfmodel').value=a[0]||'';field('#pflabel').value=''};showContext()}
+   catch(err){if(manual&&task===ticket&&fields.isConnected&&field('#pferr'))field('#pferr').textContent=String(err)}
   }
  }
  return new Promise(resolve=>{
