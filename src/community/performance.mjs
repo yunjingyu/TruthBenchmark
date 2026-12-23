@@ -29,7 +29,7 @@ export async function performanceRanks(host,ko,load){
  function details(r,value){
   const group=(name,keys)=>{
    const max=Math.max(1,...keys.map(j=>r[j]||0))
-   return '<section><h3>'+name+'<small>tok/s</small></h3><div class="meters">'+(keys[0]==='c1'?'<small>'+t('동시','N')+'</small><span></span><small>'+t('합산','Total')+'</small><small>'+t('요청당','Each')+'</small>':'')+keys.map(j=>'<span>'+label(j)+'</span><i><b style="width:'+100*(r[j]||0)/max+'%"></b></i><strong class="'+(r.failures?.[j]?'failed':'')+'">'+value(j)+'</strong>'+(keys[0]==='c1'?'<strong>'+n(r[j]/Number(j.slice(1)))+'</strong>':'')).join('')+'</div></section>'
+   return '<section><h3>'+name+'<small>tok/s</small></h3><div class="meters">'+(keys[0]==='c1'?'<small>'+t('동시','N')+'</small><span></span><small>'+t('합산','Total')+'</small><small>'+t('요청당','Each')+'</small>':'')+keys.map(j=>'<span>'+label(j)+'</span><i><b style="width:'+100*(r[j]||0)/max+'%"></b></i><strong class="'+(r.failures?.[j]?'failed':'')+'">'+value(j)+'</strong>'+(keys[0]==='c1'?'<strong>'+n(r['each'+j.slice(1)])+'</strong>':'')).join('')+'</div></section>'
   }
   const chat=r.sampling?.chat
   return `<div class="speedDetail"><h2>${esc(r.model)}　${esc(r.quant)} · ${n(r.bpw,2)} bpw · ${n(r.GB,2)} GB</h2>
@@ -43,7 +43,13 @@ export async function performanceRanks(host,ko,load){
 
  const cols=Object.fromEntries(metrics.map(k=>[k,full(k)]))
  const units=Object.fromEntries(metrics.map(k=>[k,unit(k)]))
- const records=rows.map((r,i)=>({...r,issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
+ const each=r=>Object.fromEntries(cc.map(k=>['each'+k.slice(1),Number.isFinite(r[k])&&!r.failures?.[k]?r[k]/Number(k.slice(1)):null]))
+ for(const k of cc){
+  cols[k]=t('합산 ','Total ')+'×'+k.slice(1)
+  cols['each'+k.slice(1)]=t('요청당 ','Per request ')+'×'+k.slice(1)
+  units['each'+k.slice(1)]='tok/s'
+ }
+ const records=rows.map((r,i)=>({...r,...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
   header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu},engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
  const groups=list=>list.map(r=>({...r,group:[r]}))
  const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
@@ -53,11 +59,11 @@ export async function performanceRanks(host,ko,load){
  function view(list){
   if(list.length===1)return details(list[0],k=>value(list[0],k))
   const head=list.map(r=>'<th>'+esc(r.model)+'<br>'+esc([r.quant,r.gpu,r.draft,r.user].join(' · '))+' #'+r.issue+'</th>').join('')
-  return '<div class="speedCompare"><table><thead><tr><th></th>'+head+'</tr></thead><tbody>'+metrics.map(k=>{
+  return '<div class="speedCompare"><table><thead><tr><th></th>'+head+'</tr></thead><tbody>'+[...metrics,...cc.map(k=>'each'+k.slice(1))].map(k=>{
    const vals=list.map(r=>r[k]).filter(Number.isFinite)
    if(!vals.length)return ''
    const best=k==='ttft'?Math.min(...vals):Math.max(...vals)
-   return '<tr><th>'+full(k)+' · '+unit(k)+'</th>'+list.map(r=>'<td class="'+(r[k]===best?'best':'')+'">'+value(r,k)+'</td>').join('')+'</tr>'
+   return '<tr><th>'+cols[k]+' · '+unit(k)+'</th>'+list.map(r=>'<td class="'+(r[k]===best?'best':'')+'">'+value(r,k)+'</td>').join('')+'</tr>'
   }).join('')+'</tbody></table></div>'
  }
  const updated=rows.map(r=>r.date).sort().at(-1)

@@ -221,7 +221,7 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
   void rankings(host,async(resource:string)=>{
    const data=await invoke<any>('community_read',{resource})
    return resource==='rankings'?scopeRecords(data,scope.root.hash,section?index:-1):data
-  },{t,section:section?{index}:undefined,openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)})
+  },{t,scope:scope.root.hash,section:section?{index}:undefined,openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)})
  }
  function change(key=''){
   current=undefined;reset()

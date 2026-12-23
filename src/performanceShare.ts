@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
 import {signIn,connectedAccount} from './community'
-import {baseId} from './community/rank.mjs'
+import {representatives} from './community/rank.mjs'
 import {Result,good,rate,summary,settings,tasks,menu,removePerformance} from './performanceRun'
 
 type Public=Record<string,any>
@@ -63,17 +63,16 @@ function matchEntry(all:Entry[],r:Result,v:Public){
 type Place={rank:number,individual:boolean}
 function placements(board:Public[]){
  const rows=board.filter(r=>Number.isFinite(r.avg)).sort((a,b)=>b.avg-a.avg)
- const leaders=new Map<string,number>(),result=new Map<Public,Place>()
- let individual=0,world=0,last:number|undefined
+ const result=new Map<Public,Place>()
+ const leaders=representatives(rows.map((r,i)=>({row:r,issue:r.issue??i,header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw}}})))
+ let individual=0,world=0
  rows.forEach((r,i)=>{
   if(!i||rows[i-1].avg!==r.avg)individual=i+1
-  const model=baseId({name:r.model,quant:r.quant,bpw:r.bpw})
-  if(!leaders.has(model)){
-   if(last!==r.avg)world=leaders.size+1
-   last=r.avg
-   leaders.set(model,r.avg)
-   result.set(r,{rank:world,individual:false})
-  }else result.set(r,{rank:individual,individual:true})
+  result.set(r,{rank:individual,individual:true})
+ })
+ leaders.forEach(({row},i)=>{
+  if(!i||leaders[i-1].row.avg!==row.avg)world=i+1
+  result.set(row,{rank:world,individual:false})
  })
  return result
 }

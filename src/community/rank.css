@@ -1,5 +1,6 @@
-dialog#modal.rankDialog{width:min(1540px,96vw);max-width:96vw;max-height:94vh;overflow:hidden;border:1px solid #3c635e;border-radius:14px;background:#001513;box-shadow:0 25px 100px #000a}
-dialog.rankDialog[open]{display:flex;flex-direction:column}
+dialog#modal.rankDialog{width:min(1540px,96vw);max-width:96vw;max-height:94vh;overflow:auto;border:1px solid #3c635e;border-radius:14px;background:#001513;box-shadow:0 25px 100px #000a}
+dialog#modal.rankDialog[open]{display:block}
+dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(#communityRanks,#communityPerformance).tbRanks:not([hidden]){display:block;overflow:visible}
 .rankDialog .dialogHead{position:relative;flex:none;color:#fff;gap:1.8vw;height:clamp(60px,5.2vw,83px);padding:0 2%;border-bottom:1px solid #549c92;background:linear-gradient(130deg,transparent 54%,#005040 54%,#008468 57%,#001917 57.1% 57.6%,#0ec 57.7%,transparent 58.5%),radial-gradient(ellipse at 55% 100%,#00503f,transparent 54%),#001512;isolation:isolate}
 .rankDialog .dialogHead::before{position:absolute;content:"";inset:0 17% 0 60%;z-index:-1;background:radial-gradient(circle,#00ffbf88 1px,transparent 1.3px) 0 0/8px 8px;mask-image:linear-gradient(115deg,transparent 8%,black 50%,transparent 88%)}
 .rankDialog .dialogHead :is(.rkBrand,h2,.rkPack){font:italic 900 clamp(20px,2.3vw,36px)/1.05 "Segoe UI","Malgun Gothic",sans-serif;letter-spacing:-.035em;text-shadow:0 2px 3px #000}
@@ -283,3 +284,50 @@ dialog.rankDialog[open]{display:flex;flex-direction:column}
 .rankDialog .dialogHead .rkBrand .mark{font-size:.77em}
 .rankDialog #closeModal svg{width:20px;height:20px}
 
+/* The comparison tray is the sole sticky element in the ranking workspace. */
+.tbRanks .rkViews,.tbRanks .rkSummary,.tbRanks .rkSort,.tbRanks .rkCompareBar{display:flex;align-items:center;gap:8px;min-width:0}
+.tbRanks .rkViews,.tbRanks .rkSummary{flex-wrap:wrap}
+.tbRanks .rkViews .rkOrder{margin-right:1.2cqw}
+.tbRanks .rkViews select,.tbRanks .rkSort button,.tbRanks .rkActions #rkUser{height:clamp(36px,3.4cqw,46px);font-size:clamp(13px,1.1cqw,16px);background:#031e1de8;border-color:#52817d;padding-inline:.6em}
+.tbRanks .rkActions #rkUser{max-width:16em}
+.tbRanks .rkSort{margin-left:auto;gap:4px}
+.tbRanks .rkSort button{width:36px;font-size:18px;color:var(--mint)}
+.tbRanks .rkSummary{padding:10px 2%;font-size:13px}
+.tbRanks .rkSummary .rkBasis{margin:0;padding:0}
+.tbRanks .rkSummary #rkGroup:not([hidden]){margin:0}
+.tbRanks .rkSummary #rkStatsUser{color:#76ffe5;max-width:100%;height:auto;padding:.44em;white-space:normal;overflow-wrap:anywhere}
+.tbRanks .rkNode small{margin-left:auto;padding:.05em .55em;border-radius:6px;background:#68d1c817;color:#a5dfd6}
+.tbRanks .rkCompareBar{position:sticky;top:0;z-index:2;border-block:1px solid #27534f;padding:8px 2%;background:linear-gradient(110deg,#042824,#001917 75%);box-shadow:0 6px 16px #0004}
+.tbRanks .rkCompareBar>button{flex:none;height:36px;font-size:14px}
+.tbRanks .rkCompareBar #rkSelect{color:#b8ebe4;border-color:#50827a}
+.tbRanks .rkCompareBar #rkChosen:not(:empty){display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:thin;gap:6px;padding:0}
+.tbRanks .rkCompareBar #rkChosen button{flex-shrink:0;max-width:min(32ch,100%);color:var(--mint);border-color:#358e7f;font-size:13px}
+.tbRanks #rkChosen span{overflow:hidden;text-overflow:ellipsis}
+.tbRanks #rkPicker{position:absolute;inset:100% 2% auto;background:#061f1e;padding:12px;border:1px solid #538880;border-radius:0 0 12px 12px;box-shadow:0 16px 36px #0009}
+.tbRanks .rkChoices{display:grid;gap:4px;overflow:auto;max-height:38vh;overscroll-behavior:contain}
+.tbRanks .rkChoices button{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;padding:9px;text-align:left;height:auto;white-space:normal;border:1px solid #25483f;overflow-wrap:anywhere}
+.tbRanks .rkChoices button[aria-pressed=true]{color:var(--mint);background:#083f36;border-color:#1dbaa2}
+.tbRanks .rkChoices strong{font-variant-numeric:tabular-nums}
+.tbRanks .rkEntry .rkAccuracy span{display:block;white-space:normal;overflow-wrap:anywhere;font:600 clamp(12px,1.02cqw,16px)/1.25 "Segoe UI","Malgun Gothic",sans-serif}
+.tbRanks .rkEntry[data-tier=line] .rkAccuracy span{font-size:12px}
+.tbRanks .rkEntry[data-tier=line] .rkInline{display:flex;overflow:hidden;white-space:nowrap}
+.tbRanks #rkPanel,.tbRanks .rkEntry{scroll-margin-top:62px}
+.tbRanks .rkEntry .rkUser{margin:.6em 0;color:var(--mint)}
+@container(max-width:900px){
+ .tbRanks .rkViews{gap:6px}
+ .tbRanks .rkViews .rkOrder{display:flex;flex-wrap:nowrap;transform:none;width:100%;max-width:none;margin:0}
+ .tbRanks .rkViews .rkOrder button,.tbRanks .rkViews .rkOrder button::before{transform:none}
+ .tbRanks .rkViews .rkOrder button{padding:0 5px;flex:auto;min-width:0;font-size:clamp(11px,3.15cqw,14px);font-style:normal}
+ .tbRanks .rkViews select,.tbRanks .rkViews .rkSort{flex:auto;max-width:100%}
+ .tbRanks .rkViews select,.tbRanks .rkActions #rkUser{font-size:12px;padding-inline:4px}
+ .tbRanks .rkActions #rkUser{width:100%;min-width:0}
+}
+@container(max-width:600px){
+ .tbRanks .rkCompareBar #rkChosen:not(:empty){display:none}
+ .tbRanks .rkCompareBar{justify-content:space-between}
+ .tbRanks .rkCompareBar>button{font-size:13px}
+ .tbRanks .rkChoices button{font-size:12px;padding:7px 5px;gap:5px}
+ .tbRanks .rkChoices strong{max-width:8em}
+ .tbRanks .rkEntry .rkAccuracy span{font-size:11px}
+ .tbRanks .rkViews .rkSort{max-width:100%}
+}

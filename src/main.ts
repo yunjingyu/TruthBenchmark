@@ -34,7 +34,7 @@ async function openRankingBoard(entries:PublishedResult[],valid:()=>boolean,scop
   return group({id:'community-'+issue,label,model:displayModelName(h.profile),created:0,pack:hash,mode:h.mode,settings:h.settings,imported:true},projectAttempts(publicAttempts(entry),scope.indexes),scope.indexes.length)
  })
  const list=$('#packRankWrap')
- ranking={local:board,entries,list,scroll:list.scrollTop,lang:ko}
+ ranking={local:board,entries,list,scroll:$('#modal').scrollTop,lang:ko}
  const mode=lines.map(l=>l.run.mode).reduce((a,b)=>a.count>=b.count?a:b)
  board=new Board(questions,lines,mode);pack=questions;board.pos=questions.items.length
  modal().close();list.remove()
@@ -108,7 +108,7 @@ async function home(){
   const {local,list:previous,scroll,lang}=ranking
   board.dispose();board=local;pack=local.pack;ranking=undefined
   hub.show();communityRanks(hub,openRankingBoard,lang===ko?previous:undefined)
-  if(lang===ko)previous.scrollTop=scroll
+  if(lang===ko)$('#modal').scrollTop=scroll
   return
  }
  preview=false;board.pause();board.panel.gen++;await list();await hub.load();hub.show()

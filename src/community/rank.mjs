@@ -21,12 +21,33 @@ const ggufSuffix=/(?:-\d{5}-of-\d{5})?[\s_.:-]+GGUF$/i
 export function displayModelName(p){
  return norm(p.name)==='unnamed model'&&p.file?.sha==='09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0'?'Qwen4-35B-A3B':p.name
 }
+// Only group known edition markers. A missing size never inherits one from a sibling.
+function lineage(title){
+ const editions=[]
+ let base=title.replace(/(?:^|[\s_.:·-]+)(Swift|Unbound|Uncensored|Heretic|Abliterated)(?=$|[\s_.:·-])/gi,(_,v)=>{
+  editions.push(v[0].toUpperCase()+v.slice(1).toLowerCase())
+  return '-'
+ }).replace(/^[\s_.:·-]+|[\s_.:·-]+$/g,'').replace(/[-_\s]+/g,'-')
+ if(!base)return {base:title,family:title,series:'',edition:''}
+ base=base.replace(/^qwen-?(\d+(?:\.\d+)*)/i,'Qwen$1').replace(/^mistral-?5-nano(?:-95b-a7b)?(?=-|$)/i,'Mistral 5 Nano')
+  .replace(/^muse-glimmer-1\.5-30b$/i,'Muse-Glimmer-1.5-30B')
+  .replace(/-flash-next$/i,'-Flash-Next').replace(/-(\d+b(?:-a\d+b)?)$/i,v=>v.toUpperCase())
+ base=base.replace(/^muse-glimmer-(?:15|1\.5)(?=-|$)/i,'Muse-Glimmer-1.5')
+ const family=base.split(/[\s_–—:-]+/)[0].replace(/^([a-z]+)\d+(?:\.\d+)*$/i,'$1')||base
+ const series=base.match(/^Muse-Glimmer-1\.5(?=-|$)|^Mistral 5 Nano(?=-|$)/i)?.[0]||base.match(/^[a-z]+-?\d+(?:\.\d+)*(?=-)/i)?.[0]||''
+ return {base,family,series,edition:editions.join(' ')}
+}
 function modelParts(p){
  if(profileLabels.has(p))return profileLabels.get(p)
  const raw=displayModelName(p).normalize('NFKC').trim().replace(/[–—]/g,'-')
  const slash=raw.lastIndexOf('/')
  let name=raw.slice(slash+1).trim()||raw,format='',pack='',bits
+ // Editions can follow the format tag. Extract them before peeling the trailing pack.
+ const suffix=name.match(/[-_ ]+(Swift|Unbound|Uncensored|Heretic|Abliterated)$/i)
+ if(suffix)name=name.slice(0,suffix.index)
  for(;;){
+  const clean=name.replace(/(?:\.basalt|[\s_·-]+(?:Ogre|Ampere|Basalt|DF2|DFlash2|RiT-MTP))$/i,'').trim()
+  if(clean&&clean!==name){name=clean;continue}
   const m=ggufSuffix.exec(name)||bpwSuffix.exec(name)||formatSuffix.exec(name)||packSuffix.exec(name)
   if(!m||!m.index)break
   if(m[1]){
@@ -37,7 +58,8 @@ function modelParts(p){
   name=name.slice(0,m.index).trim()
  }
  name=name.replace(/^meta[-_ ]+llama(?=[\s_.:-]|$)/i,'Llama').replace(/^deep[\s_-]*seek(?=[\s_.:-]|$)/i,'DeepSeek')
- const family=name.split(/[\s_–—:-]+/)[0].replace(/^([a-z]+)\d+(?:\.\d+)*$/i,'$1')||name
+ const {base,family,series,edition}=lineage(name+(suffix?'-'+suffix[1]:''))
+ name=edition?base+' · '+edition:base
  const quant=p.quant?formatName(p.quant):format
  const bpw=p.bpw??(bits||null)
  // A GGUF pack label such as Q4_K_M may be more specific than the primary
@@ -45,11 +67,11 @@ function modelParts(p){
  const variant=/^Q[2-8]_K$/.test(quant)&&format.startsWith(quant+'_')?format:quant
  const tag=[pack,variant].filter(Boolean).join(' · ')
  const bitsLabel=Number.isFinite(bpw)?bpw.toFixed(2)+' bpw':''
- const path=[norm(family)!==norm(name)?family:null,name,quant,bitsLabel,pack,variant!==quant?variant:null].filter(Boolean)
+ const path=[family,series,series===base?null:base!==family?base:null,edition||'Original',tag,bitsLabel].filter(Boolean)
  const full=[name,tag,bitsLabel].filter(Boolean).join(' · ')
  const identity=[modelKey(name),quant,pack,variant,bpw,
   p.file?.sha||[norm(raw.slice(0,slash+1)),p.sizeBytes,p.params,format&&format!==variant?format:null]]
- const parts={family,name,tag,bitsLabel,path,full,identity}
+ const parts={family,base,main:series||base,edition,quant,name,tag,bitsLabel,path,full,identity}
  profileLabels.set(p,parts)
  return parts
 }
@@ -89,13 +111,15 @@ function emblem(p){
  for(const char of norm(family))index=(index*31+char.codePointAt(0))>>>0
  return emblems[index%emblems.length]
 }
-function treeOf(rows,speed){
+function treeOf(rows){
  const root={children:new Map(),rows:[],path:[]}
  for(const r of rows){
   let node=root
   node.rows.push(r)
   const path=[...modelParts(r.header.profile).path]
-  if(speed)path.push(...[r.gpu,r.engine,r.draft].filter(Boolean))
+  const p=r.header.profile
+  const hardware=[p.hardware?.gpu,p.engine,p.draft].filter(Boolean).join(' · ')
+  if(hardware)path.push(hardware)
   for(const name of path){
    const key=modelKey(name)
    if(!node.children.has(key))node.children.set(key,{name,path:[...node.path,name],children:new Map(),rows:[]})
@@ -122,12 +146,30 @@ export function scheduleLabel(s,t){
 }
 // Width describes primary weights, never the file's effective bits per weight.
 export function primaryBits(p){
- const q=modelParts(p).path
- const f=formatName(p.quant||q.find(v=>formatSuffix.test(' '+v))||'')
+ const f=modelParts(p).quant
  const match=/^(?:(?:I|T)?Q([1-8])(?:_|$)|(?:BF|F|NVFP|MXFP|FP|INT|UINT|NF)(32|16|8|6|4|3|2)$|(?:GPTQ|AWQ)_(?:INT)?([248])(?:BIT)?$|([248])BIT$)/.exec(f)
  return match?Number(match.slice(1).find(Boolean)):null
 }
 export const baseId=p=>modelKey(modelParts(p).name)
+const familyId=r=>{
+ const p=r.header.profile,key=modelKey(modelParts(p).main)
+ return key==='unnamed-model'||/^qb\d+(-r\d+)?$/.test(key)?key+':'+(p.file?.sha||r.issue):key
+}
+// Input is sorted by the selected metric. Keep the winning edition's own score.
+/**
+ * @template T
+ * @param {T[]} sorted
+ * @returns {T[]}
+ */
+export function representatives(sorted){
+ const leaders=new Map()
+ for(const r of sorted){
+  const id=familyId(r),previous=leaders.get(id)
+  if(!previous||modelParts(previous.header.profile).edition&&!modelParts(r.header.profile).edition)leaders.set(id,r)
+ }
+ const keep=new Set(leaders.values())
+ return sorted.filter(r=>keep.has(r))
+}
 export function summarize(rows,individual,combine=false,registered=rows){
  const maxBits=new Map()
  if(combine){
@@ -157,6 +199,7 @@ export function summarize(rows,individual,combine=false,registered=rows){
   return r
  })
 }
+const rankingState=new Map()
 export async function rankings(host,read,actions={}){
  const t=actions.t||((ko,en)=>en)
  const speed=actions.performance
@@ -177,7 +220,7 @@ export async function rankings(host,read,actions={}){
  if(!Array.isArray(records))throw Error('Invalid rankings')
  const ok=records.filter(x=>!x.flags.length)
  const badges=speed?new Map(records.map(r=>[r.key,r.source])):new Map(aggregate(ok).map(r=>[r.key,r.level]))
- const root=treeOf(records,speed)
+ const root=treeOf(records)
  const all=t('전체 모델','All models')
  const search=t('모델명, 양자화, 기여자 검색','Search model, format or contributor')
  const unique=f=>options([...new Set(records.map(f).filter(Boolean))].sort())
@@ -195,18 +238,32 @@ export async function rankings(host,read,actions={}){
   return '<span class="rkSchedule" data-exec="'+kind+'" title="'+esc(title+' · '+label)+'">'+esc(label)+'</span>'
  }
  const pick=t('모델 선택','Models')
- const tabs=actions.section?['accuracy','size']:speed?Object.keys(col).slice(0,7):['accuracy','outputRate','inputRate','decode','prefill','tokens','size']
+ const scope=speed?'performance':'bench:'+actions.scope
+ const saved=rankingState.get(scope)||{}
+ const modesView=speed?[t('디코드','Decode'),t('디코드 + 프리필','Decode + Prefill'),t('프리필','Prefill')]:[t('정답률','Accuracy'),t('정답률 + 디코드','Accuracy + Decode'),t('디코드','Decode')]
+ const drop=(id,label,entries)=>'<select id="'+id+'" aria-label="'+label+'" title="'+label+'">'+entries.map(option).join('')+'</select>'
+ const dec=speed?['avg','peak','conv','struct','prose','chat']:['decode','outputRate']
+ const pre=[4,8,16,32,64,128].map(n=>'p'+n)
+ const field=(id,label,keys)=>drop(id,label,keys.map(k=>[k,col[k]]))
+ const parallel=t('동시 요청','Concurrency')
+ const nick=t('기여자','Contributor')
+ const users=[...new Set(records.map(r=>norm(r.user)).filter(v=>v&&v!=='—'))].sort()
  host.innerHTML=`<section class="rkContent">
  <div class="rkTop">
  <div class="rkActions">
  <button id="rkModels" aria-expanded="false" aria-controls="rkTree">${icon('M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5')}<span>${pick}</span>${down}</button>
+ ${filter('rkUser',nick,users.map(v=>option([v,'@'+records.find(r=>norm(r.user)===v).user])).join(''))}
  <label class="rkSearch">${icon('M17 17l4 4M10.5 3a7.5 7.5 0 1 0 .01 0')}<input type="search" placeholder="${search}" aria-label="${search}"></label>
  <button id="rkReset" title="${t('비교 선택, 검색, 필터, 정렬 초기화','Reset selections, search, filters and sorting')}">${icon('M3 4v6h6M3.5 10a9 9 0 1 1 .5 6')}${t('초기화','Reset')}</button>
  <button id="rkToggle" aria-expanded="false" aria-controls="rkFilters">${sliders}<span>${t('필터','Filters')}</span></button>
- <button id="watch" disabled></button></div>
- <div class="rkOrder">${tabs.map(k=>'<button data-sort="'+k+'">'+col[k]+'</button>').join('')}<button id="rkExtra" hidden></button></div>
  </div>
- <button id="rkGroup" class="rkGroup" aria-pressed="true"></button>\n <div class="rkBasis" hidden></div>
+ <div class="rkViews">
+ <div class="rkOrder">${modesView.slice(0,actions.section?1:3).map((v,i)=>'<button data-view="'+i+'">'+v+'</button>').join('')}</div>
+ ${actions.section?'':field('rkDecode',t('디코드 기준','Decode metric'),dec)}
+ ${speed?field('rkPrefill',t('프리필 길이','Prefill length'),pre)+drop('rkParallel',parallel,[['',parallel],...[1,2,4,8,16].map(n=>['c'+n,parallel+' ×'+n])]):''}
+ <div class="rkSort"><select id="sortBy" aria-label="${t('순위 기준','Rank by')}"></select><button id="reverse"></button></div>
+ </div></div>
+ <div class="rkSummary"><button id="rkGroup" aria-pressed="true"></button><span class="rkBasis"></span><button id="rkStatsUser" hidden></button></div>
  <nav id="rkTree" hidden aria-label="${pick}"></nav>
  <div id="rkFilters" hidden>
  <div class="rkTools">
@@ -215,15 +272,40 @@ export async function rankings(host,read,actions={}){
  ${filter('filterGPU',t('전체 GPU','All GPUs'),unique(r=>r.header.profile.hardware?.gpu))}
  ${filter('filterEngine',t('전체 엔진','All engines'),unique(r=>r.header.profile.engine))}
  ${filter('filterLevel',t('전체 등록 유형','All ranked'),speed?unique(r=>r.source):Object.entries(levels).map(option).join(''))}
- <select id="sortBy" aria-label="${t('순위 기준','Rank by')}">${Object.entries(col).map(([k,v])=>option([k,v+t(' 순',' ranking')])).join('')}</select>
- <button id="reverse"></button></div>
- <div class="rkBounds"><b>${t('모델 용량','Model size')}</b>
+ </div>\n <div class="rkBounds"><b>${t('모델 용량','Model size')}</b>
  ${['min','max'].map((k,i)=>'<label><input type="number" step="any" min="0" id="gb'+k+'" placeholder="'+(i?t('최대','Max'):t('최소','Min'))+'" aria-label="'+(i?t('최대 용량 GB','Maximum GB'):t('최소 용량 GB','Minimum GB'))+'"> GB '+(i?t('이하','max'):t('이상','min'))+'</label>').join('')}
  <button id="clearSize">${t('제한 없음','Any size')}</button></div></div>
- <div id="rkChosen"></div><div id="rkPanel" role="status"></div><div id="rkList"></div>
+ <div class="rkCompareBar">
+ <button id="rkSelect" aria-expanded="false" aria-controls="rkPicker"></button>
+ <div id="rkChosen"></div><button id="watch"></button>
+ <div id="rkPicker" hidden><div class="rkDetailHead"><strong>${t('비교할 기록을 두 개 이상 선택하세요','Select at least two runs')}</strong><button aria-label="${t('닫기','Close')}">×</button></div><div class="rkChoices"></div></div>
+ </div><div id="rkPanel" role="status"></div><div id="rkList"></div>
  <div class="rkStamp">${speed?t('최근 측정','Latest measurement'):t('갱신','Updated')} ${updated?esc(new Date(updated).toLocaleString(t('ko-KR','en-US'))):'—'}</div></section>`
  let selected=root,serial=0,comparison=new Map(),current=[],descending=true,busy=false
  const panel=el('#rkPanel'),watch=el('#watch'),filters=el('#rkFilters'),query=el('.rkSearch input')
+ const user=el('#rkUser'),picker=el('#rkPicker'),select=el('#rkSelect')
+ const runId=r=>speed?(r.id||r.original||stable([r.model,r.quant,r.date,r.gpu,r.draft,r.avg,r.tokens])):r.issue
+ const available=new Map(records.map(r=>[runId(r),r]))
+ for(const id of saved.ids||[]){
+  const r=available.get(id)
+  if(r)comparison.set(r.issue,r)
+ }
+ let candidates=[]
+ function pickerOpen(on){
+  picker.hidden=!on
+  select.setAttribute('aria-expanded',String(on))
+  if(on)choices()
+ }
+ function choices(){
+  const list=new Set([...candidates,...comparison.values()])
+  el('.rkChoices').innerHTML=[...list].map(r=>'<button data-add="'+r.issue+'" aria-pressed="'+comparison.has(r.issue)+'"><b>'+(comparison.has(r.issue)?'✓':'＋')+'</b><span>'+esc(model(r.header.profile))+'<small>'+esc(['@'+r.user,r.header.profile.hardware?.gpu,r.header.profile.engine,'#'+(r.original||r.issue)].filter(Boolean).join(' · '))+'</small><strong>'+esc(speed?metric(r,order.value)||'—':pct(r.accuracy))+'</strong></button>').join('')||t('조건에 맞는 기록이 없습니다.','No matching runs.')
+ }
+ select.onclick=()=>pickerOpen(picker.hidden)
+ picker.onclick=e=>{
+  const b=e.target.closest('button')
+  if(b?.dataset.add)toggleRun(byIssue.get(+b.dataset.add))
+  else if(b)pickerOpen(false)
+ }
  const nodes=[],closed=new Set(),menu=el('#rkTree'),modelButton=el('#rkModels')
  function menuOpen(open){
   menu.hidden=!open
@@ -231,9 +313,11 @@ export async function rankings(host,read,actions={}){
  }
  modelButton.onclick=()=>menuOpen(menu.hidden)
  host.onkeydown=e=>{
+  if(e.key==='Escape'&&!picker.hidden){e.preventDefault();pickerOpen(false);select.focus();return}
   if(e.key==='Escape'&&!menu.hidden){e.preventDefault();menuOpen(false);modelButton.focus()}
  }
  host.addEventListener('click',e=>{
+  if(!picker.hidden&&!e.composedPath().includes(el('.rkCompareBar')))pickerOpen(false)
   if(!menu.hidden&&!e.composedPath().includes(menu)&&!modelButton.contains(e.target))menuOpen(false)
  })
  host.addEventListener('focusin',e=>{if(!menu.contains(e.target)&&!modelButton.contains(e.target))menuOpen(false)})
@@ -241,11 +325,11 @@ export async function rankings(host,read,actions={}){
   nodes.length=0
   function item(n,depth){
    const id=nodes.push(n)-1,has=n!==root&&n.children.size>0
-   if(depth===1&&root.children.size>5&&!n.visited){closed.add(n);n.visited=true}
+   if((depth===1||depth===3)&&!n.visited){closed.add(n);n.visited=true}
    const open=!closed.has(n)
    return '<div class="rkBranch"><div class="rkNode '+(n===selected?'active':'')+'">'+
     (has?'<button class="rkFold" data-fold="'+id+'" aria-label="'+esc(n.name)+'" aria-expanded="'+open+'">'+fold+'</button>':'')+
-    '<button data-node="'+id+'" aria-pressed="'+(n===selected)+'">'+(n===root?icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'):has?'':'<i></i>')+esc(n.name||all)+'</button></div>'+
+    '<button data-node="'+id+'" aria-pressed="'+(n===selected)+'">'+(n===root?icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'):has?'':'<i></i>')+esc(n.name||all)+'<small>'+n.rows.length+'</small></button></div>'+
     (open&&n.children.size?'<div class="rkKids">'+[...n.children.values()].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(k=>item(k,depth+1)).join('')+'</div>':'')+'</div>'
   }
   el('#rkTree').innerHTML=item(root,0)
@@ -260,8 +344,12 @@ export async function rankings(host,read,actions={}){
   tree()
  }
  const comparisonLabel=()=>{
-  watch.innerHTML=compareIcon+t('비교하기','Compare')+(comparison.size?' ('+comparison.size+')':'')
-  watch.disabled=busy||comparison.size<2
+  watch.innerHTML=compareIcon+t('비교하기','Compare')+' ('+comparison.size+')'
+  watch.disabled=busy
+  select.innerHTML=t('기록 선택','Select runs')+' ('+comparison.size+') '+down
+  saved.ids=[...comparison.values()].map(runId)
+  rankingState.set(scope,saved)
+  if(!picker.hidden)choices()
   el('#rkChosen').innerHTML=[...comparison.values()].map(r=>`<button data-remove="${r.issue}"><span>${esc(model(r.header.profile))}${speed?' · '+esc(r.draft):''}</span> #${r.issue} ×</button>`).join('')
  }
  const counts=r=>speed?r.header.profile.draft:fmt(r.correct,0)+' / '+fmt(r.total,0)
@@ -271,75 +359,82 @@ export async function rankings(host,read,actions={}){
   const label=on?t('비교 선택됨','Selected'):t('비교에 추가','Compare')
   return `<button class="rkPick" data-pick="${issue}" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon(on?'M4 12l5 5L20 6':'M4 12h16M12 4v16')}${line?'':label}</button>`
  }
- function flatStats(p,r,k){
-  const {bitsLabel,tag}=modelParts(p)
-  const other=({inputRate:'prefill',outputRate:'decode',prefill:'inputRate',decode:'outputRate'})[k]||'decode'
-  const fields=speed?[tag,bitsLabel,p.hardware?.gpu,p.draft]:[tag,bitsLabel,metric(r,'size'),metric(r,other)?col[other]+' '+metric(r,other):null]
-  if(!speed&&k==='size')fields[2]=pct(r.accuracy)
-  return '<div class="rkInline">'+(speed?'':scheduleTag(r.header.settings))+fields.map(x=>'<span title="'+esc(x||'—')+'">'+esc(x||'—')+'</span>').join('')+'</div>'
- }
  function metric(r,k){
   const n=value(r,k)
   return Number.isFinite(n)?fmt(n,k==='size'?2:k==='tokens'?0:1)+' '+(k==='tokens'?t('토큰','tokens'):units[k]||''):''
  }
- let combined=true
- const groupToggle=el('#rkGroup')
- groupToggle.onclick=()=>{combined=!combined;show()}
- const order=el('#sortBy'),min=el('#gbmin'),max=el('#gbmax')
- const choose=k=>{
-  descending=k===order.value?!descending:speed?k!=='ttft':['accuracy','outputRate','inputRate','decode','prefill'].includes(k)
-  order.value=k;show()
+ const groupToggle=el('#rkGroup'),order=el('#sortBy'),min=el('#gbmin'),max=el('#gbmax')
+ const decode=el('#rkDecode'),prefill=el('#rkPrefill'),parallelism=el('#rkParallel')
+ let combined=true,view=actions.section?0:saved.view??1
+ if(decode)decode.value=saved.dec||dec[0]
+ if(speed){prefill.value=saved.pre||'p16';parallelism.value=saved.cc||''}
+ const primary=()=>speed?decode.value:'accuracy'
+ const secondary=()=>speed?prefill.value:decode?.value
+ function sorts(preferred){
+  const c=parallelism?.value
+  const keys=c?[c,'each'+c.slice(1)]:[...(view!==2?[primary()]:[]),...(view!==0?[secondary()]:[]),...(speed?['ttft']:Object.keys(col).filter(k=>!['accuracy',...dec].includes(k)))]
+  order.innerHTML=keys.map(k=>option([k,t('정렬 · ','Sort · ')+col[k]])).join('')
+  if(keys.includes(preferred))order.value=preferred
+  descending=speed?order.value!=='ttft':['accuracy','outputRate','inputRate','decode','prefill'].includes(order.value)
  }
+ sorts(actions.section?'accuracy':saved.sort)
+ if(!actions.section&&saved.sort===order.value)descending=saved.descending
+ groupToggle.onclick=()=>{combined=!combined;show()}
+ el('.rkOrder').onclick=e=>{
+  const b=e.target.closest('[data-view]')
+  if(!b)return
+  if(speed)parallelism.value=''
+  view=Number(b.dataset.view);sorts();show()
+ }
+ for(const sel of [decode,prefill,parallelism].filter(Boolean))sel.onchange=()=>{
+  sorts(sel===parallelism?null:sel.value);show()
+ }
+ order.onchange=()=>{sorts(order.value);show()}
  function show(){
   serial++;busy=false;panel.replaceChildren()
-  const words=norm(query.value).replace(/^@/,'').split(/\s+/).map(w=>[w,searchKey(w)]),k=el('#sortBy').value,level=el('#filterLevel').value
+  const raw=norm(query.value),login=raw.startsWith('@')?raw.slice(1):user.value
+  const words=(raw.startsWith('@')?'':raw).split(/\s+/).map(w=>[w,searchKey(w)]),k=order.value,level=el('#filterLevel').value
   const lo=min.value===''?0:min.valueAsNumber,hi=max.value===''?Infinity:max.valueAsNumber
   const invalid=!min.validity.valid||!max.validity.valid||lo>hi
-  const extra=el('#rkExtra')
-  extra.hidden=tabs.includes(k)
-  extra.dataset.sort=k
-  const basis=el('.rkBasis')
-  basis.hidden=!['inputRate','outputRate','prefill','decode'].includes(k)
-  basis.textContent=k==='inputRate'||k==='outputRate'?t('전체 벤치 시간 기준 · 동시 요청 포함','Tokens per second over the entire run, including concurrent requests'):t('요청별 처리 시간 기준','Based on per-request processing time')
-  const direction=descending?' ↓':' ↑'
-  el('#reverse').textContent=descending?t('내림차순 ↓','Descending ↓'):t('오름차순 ↑','Ascending ↑')
-  for(const button of el('.rkOrder').querySelectorAll('[data-sort]')){
-   const key=button.dataset.sort
-   button.setAttribute('aria-pressed',String(key===k))
-   button.textContent=col[key]+(key===k?direction:'')
-  }
+  const c=parallelism?.value
+  const second=c?(k===c?'each'+c.slice(1):c):view===1?(k===primary()?secondary():k===secondary()?primary():null):null
+  if(!actions.section)Object.assign(saved,{view,dec:decode.value,pre:prefill?.value,cc:c,sort:k,descending})
+  if(decode)decode.hidden=!!c||view===(speed?2:0)
+  if(prefill)prefill.hidden=!!c||view===0
+  el('#reverse').textContent=descending?'↓':'↑'
+  el('#reverse').title=descending?t('내림차순','Descending'):t('오름차순','Ascending')
+  for(const b of host.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(!c&&Number(b.dataset.view)===view))
+  el('.rkBasis').textContent=c?col[k]:[k,second].includes('outputRate')?t('합산 출력은 동시 요청 포함','Total output includes concurrent requests'):''
   const match=(sel,v)=>!el(sel).value||el(sel).value===v
   const rows=selected.rows.filter(r=>{
    const p=r.header.profile
    const gb=Number(size(p).toFixed(2))
+   if(login&&norm(r.user)!==login)return false
    if(invalid||((min.value||max.value)&&!(gb>=lo&&gb<=hi)))return false
    const text=norm([model(p),p.name,modelParts(p).family,p.draft,p.engine,p.hardware?.gpu,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
    const compact=searchKey(text)
    return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
   })
-  // Only the root is an aggregate leaderboard. A selected branch lists its packs.
-  const upper=selected===root
-  const individual=!upper&&!selected.children.size
-  groupToggle.hidden=speed?!upper:k!=='accuracy'||!upper
+  const upper=selected===root||new Set(rows.map(familyId)).size>1
+  groupToggle.hidden=!upper
   groupToggle.setAttribute('aria-pressed',String(combined))
-  groupToggle.textContent=speed?(combined?t('모델별 최고 기록','Best per model'):t('개별 기록','Individual results')):combined?t('모델 통합 · 최고 비트 평균','Models · highest-bit average'):t('양자화별 보기','By quantization')
-  const combine=combined&&upper&&k==='accuracy'
-  const high=descending
-  current=(speed?speed.groups(rows):summarize(rows,individual,combine,selected.rows.filter(r=>level==='review'?r.flags.length:!r.flags.length))).sort((a,b)=>{
-   const x=value(a,k),y=value(b,k)
-   return !Number.isFinite(x)?Number.isFinite(y)?1:0:!Number.isFinite(y)?-1:high?y-x:x-y
-  })
-  // The score only includes the highest bit depth. The picker includes all matching packs.
-  const variants=Map.groupBy(rows,r=>baseId(r.header.profile))
-  if(speed&&combined&&upper){
-   const leaders=new Map()
-   for(const item of current){
-    const id=baseId(item.header.profile)
-    if(!leaders.has(id))leaders.set(id,item)
-   }
-   current=[...leaders.values()]
+  groupToggle.textContent=combined?(k==='accuracy'?t('모델 통합 · 최고 비트 평균','Models · highest-bit average'):t('모델 통합 · 대표 기록','Model leaders')):t('개별 기록','Individual runs')
+  const combine=combined&&upper
+  const sorted=items=>items.sort((a,b)=>(descending?-1:1)*(value(a,k)-value(b,k)))
+  const valid=r=>Number.isFinite(value(r,k))&&!r.failures?.[k]
+  candidates=sorted(rows.filter(valid))
+  const aggregateAccuracy=combine&&k==='accuracy'
+  const ranked=sorted((speed?speed.groups(candidates):summarize(candidates,!aggregateAccuracy,aggregateAccuracy)).filter(valid))
+  current=combine?representatives(ranked):ranked
+  const variants=Map.groupBy(rows,familyId)
+  for(const item of current)item.children=combine?variants.get(familyId(item)):item.group
+  const stats=el('#rkStatsUser')
+  stats.hidden=!login
+  if(login){
+   const gpus=new Set(rows.map(r=>r.header.profile.hardware?.gpu).filter(Boolean))
+   stats.textContent='@'+login+' · '+t('기록 ','Runs ')+rows.length+' · '+t('모델 ','Models ')+variants.size+' · GPU '+gpus.size+' ×'
+   stats.title=[...gpus].join(' / ')
   }
-  for(const item of current)item.children=speed&&combined&&upper?variants.get(baseId(item.header.profile)):item.topBits?variants.get(baseId(item.header.profile)):item.group
   el('#rkModels span').textContent=selected.name||pick
   modelButton.title=selected.path.join(' / ')||all
   const peak=current.reduce((max,r)=>Math.max(max,value(r,k)||0),0)
@@ -351,18 +446,19 @@ export async function rankings(host,read,actions={}){
    const tier=cardTier(place),line=tier==='line'
    const users=[...new Set(r.group.map(x=>x.user))]
    const owner='@'+users[0]+(users.length>1?t(' 외 '+(users.length-1)+'명',' +'+(users.length-1)):'')
-   const {name,tag,bitsLabel}=modelParts(p)
-   const expandable=r.children.length>1||!!speed&&combined&&upper
-   const merged=r.topBits&&expandable
+   const {name:variantName,main,tag,bitsLabel}=modelParts(p)
+   const name=combine?main:variantName
+   const expandable=r.children.length>1
+   const merged=!!r.topBits&&r.group.length>1
    const branch=t('하위 기록','Runs')+' ('+r.children.length+')'
-   const bitLabel=r.topBits?r.topBits+t('비트','-bit'):bitsLabel
+   const bitLabel=merged?r.topBits+t('비트','-bit'):bitsLabel
    const summary=[...new Set(r.group.map(x=>modelParts(x.header.profile).tag))].filter(Boolean).join(' / ')
    const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
-   const pair={inputRate:'prefill',outputRate:'decode',prefill:'inputRate',decode:'outputRate'}
-   const other=pair[k]||(r.outputRate!=null?'outputRate':'decode')
-   const rate=metric(r,other)
-   const info=speed?[tag,metric(r,'size'),p.hardware?.gpu,p.engine,p.draft].filter(Boolean):merged?[summary, t('벤치 평균','Run average'),loopLabel].filter(Boolean):[tag,loopLabel,k==='size'?null:metric(r,'size'),rate?col[other]+' '+rate:null,k==='tokens'?null:metric(r,'tokens')].filter(Boolean)
-   const caption=speed?col[k]:k==='accuracy'?counts(r):col[k]+' · '+t('정답률 ','Accuracy ')+pct(r.accuracy)
+   const info=speed?[tag,p.hardware?.gpu,p.engine,p.draft]:merged?[summary,t('벤치 평균','Run average'),loopLabel]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
+   if(name!==variantName)info.unshift(variantName.startsWith(name)?variantName.slice(name.length).replace(/^[- ·]+/,''):variantName)
+   const companion=second?col[second]+' '+(second==='accuracy'?pct(r.accuracy):metric(r,second)||'—'):''
+   const caption=companion||(k==='accuracy'?counts(r):col[k])
+   if(companion&&k==='accuracy')info.push(counts(r))
    const score=k==='accuracy'?pct(v):metric(r,k)||'—'
    const fraction=k==='accuracy'?v:peak?v/peak*100:0
    const small=k!=='accuracy'
@@ -371,11 +467,11 @@ export async function rankings(host,read,actions={}){
     <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
     <div class="rkShield" aria-hidden="true">${emblem(p)}</div>
     <div class="rkName"><div class="rkTitle" data-long="${name.length>30}"><strong title="${esc(merged?name:model(p))}">${esc(name)}</strong>${!line&&bitLabel?'<b>'+esc(merged?bitLabel:bitsLabel||bitLabel)+'</b>':''}</div>
-    ${line?(merged?'<div class="rkInline">'+esc(bitLabel+' · '+summary)+'</div>':flatStats(p,r,k)):`<div class="rkStats">${speed||merged?'':scheduleTag(r.header.settings)}${info.map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
-    <div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
-    <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line?'':'<span>'+esc(caption)+'</span>'}</div>
+    <div class="${line?'rkInline':'rkStats'}">${speed||merged||line?'':scheduleTag(r.header.settings)}${info.filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
+    ${line?'':`<div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
+    <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line&&!companion?'':'<span>'+esc(caption)+'</span>'}</div>
     <div class="rkGo">
-     <button class="rkOwner" aria-expanded="false" title="${esc(t('기여자별 기록','Contributor runs')+' · '+owner)}">${person}<span>${esc(owner)}</span></button>
+     <button class="rkOwner" ${users.length===1?'data-user="'+esc(norm(users[0]))+'"':'aria-expanded="false"'} title="${esc(t('기여자별 기록','Contributor runs')+' · '+owner)}">${person}<span>${esc(owner)}</span></button>
      <button class="rkSettings" aria-expanded="false" title="${settingsLabel}" aria-label="${settingsLabel}">${line?gear:sliders+settingsLabel+down}</button>
      ${expandable?`<button class="rkVariants" aria-expanded="false">${branch}${down}</button>`:pickButton(r.issue,line)+'<button class="rkBench">'+bench+'</button>'}
     </div></div>
@@ -422,7 +518,7 @@ export async function rankings(host,read,actions={}){
   }finally{if(id===serial){busy=false;comparisonLabel()}}
  }
  const byIssue=new Map(records.map(r=>[r.issue,r]))
- const byUser=Map.groupBy(records,r=>r.uid??norm(r.user))
+
  function publicSettings(r){
   if(speed)return speed.settings(r)
   const {header:h}=r,p=h.profile,s=h.settings||{},hw=p.hardware||{},x=s.extra||{}
@@ -454,7 +550,7 @@ export async function rankings(host,read,actions={}){
    <div class="rkRunHead"><div><strong>${esc(model(p))}</strong>
    ${speed?speed.run(r):`   <small>@${esc(r.user)} · ${scheduleTag(r.header.settings)} #${r.issue} · ${esc(mode(r.header))} · ${esc([p.hardware?.gpu,p.engine].filter(Boolean).join(' · ')||'v'+r.header.app)}</small></div>
    <div><strong>${pct(r.accuracy)}</strong> <small>${r.correct} / ${r.sectionCount??200}</small></div>
-   <div>${esc(metric(r,'decode')||'—')}<small>${esc(metric(r,'tokens')||'—')}</small></div>
+   <div>${esc(metric(r,decode?.value||'decode')||'—')}<small>${esc(metric(r,'tokens')||'—')}</small></div>
 `}
    <button class="rkConfig" aria-expanded="${expanded}">${settingsLabel}${down}</button>
    ${pickButton(r.issue,false)}<button class="rkBench">${bench}</button></div>
@@ -467,22 +563,26 @@ export async function rankings(host,read,actions={}){
   box.hidden=close;box.replaceChildren()
   if(close)return
   if(button.matches('.rkVariants')){
-   box.innerHTML='<div class="rkDetailHead"><strong>'+esc(modelParts(group[0].header.profile).name)+'</strong><button class="rkDismiss" aria-label="'+t('닫기','Close')+'">×</button></div>'+
-    [...Map.groupBy(group,r=>[modelParts(r.header.profile).tag,speed?r.gpu:'',speed?r.engine:'',speed?r.draft:''].filter(Boolean).join(' · '))].map(([tag,items])=>'<div class="rkLeaf"><strong>'+esc(tag||t('기타','Other'))+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>').join('')
+   const k=order.value
+   const editions=Map.groupBy(group,r=>baseId(r.header.profile))
+   box.innerHTML='<div class="rkDetailHead"><strong>'+esc(modelParts(group[0].header.profile).main)+'</strong><button class="rkDismiss" aria-label="'+t('닫기','Close')+'">×</button></div>'+
+    [...editions.values()].map(items=>{
+     const parts=modelParts(items[0].header.profile)
+     const title=parts.name+(parts.edition?'':t(' · 원본',' · Original'))
+     const values=items.filter(x=>Number.isFinite(value(x,k))&&!x.failures?.[k]).sort((a,b)=>(descending?-1:1)*(value(a,k)-value(b,k)))
+     const summary=k==='accuracy'?summarize(items,false,true)[0]:values[0]
+     const score=k==='accuracy'?pct(summary.accuracy):summary?metric(summary,k):'—'
+     return '<div class="rkLeaf"><strong>'+esc(title)+' · '+esc(col[k])+' '+esc(score)+'</strong>'+items.map(x=>runLine(x)).join('')+'</div>'
+    }).join('')
    return
   }
   const users=Map.groupBy(group,r=>r.uid??norm(r.user))
   const title=config?settingsLabel:t('기여자별 기록','Contributor runs')
   const single=config&&group.length===1
-  const owner=user=>'<div class="rkUser">'+person+'@'+esc(user)+'</div>'
+  const owner=user=>'<button class="rkUser" data-user="'+esc(norm(user))+'">'+person+'@'+esc(user)+'</button>'
   box.innerHTML='<div class="rkDetailHead"><strong>'+title+'</strong>'+(single?owner(group[0].user):'')+'<button class="rkDismiss" aria-label="'+t('닫기','Close')+'">×</button></div>'+
    (single?publicSettings(group[0]):[...users].map(([uid,own])=>{
-    const all=byUser.get(uid).filter(r=>!!r.flags.length===!!own[0].flags.length)
-    const chosen=new Set(own.map(r=>r.issue))
-    const more=all.filter(r=>!chosen.has(r.issue))
-    return owner(own[0].user)+
-     own.map(r=>runLine(r,config&&r===group[0])).join('')+
-     (!config&&more.length?'<details><summary>'+t('이 기여자의 다른 기록','Other runs by this contributor')+' ('+more.length+')</summary>'+more.map(r=>runLine(r)).join('')+'</details>':'')
+    return owner(own[0].user)+own.map(r=>runLine(r,config&&r===group[0])).join('')
    }).join(''))
   const extra=box.getBoundingClientRect().bottom-host.getBoundingClientRect().bottom
   if(extra>0)host.scrollTop+=Math.max(0,Math.min(extra+14,row.getBoundingClientRect().top-host.getBoundingClientRect().top))
@@ -509,7 +609,10 @@ export async function rankings(host,read,actions={}){
   if(!btn)return
   const row=btn.closest('[data-row]'),r=current[+row.dataset.row]
   const run=btn.closest('.rkRun'),record=run&&byIssue.get(Number(run.dataset.issue))
-  if(btn.matches('.rkBench'))void open([record||r.group[0]])
+  if(btn.dataset.user){
+   user.value=btn.dataset.user;query.value='';show()
+   el('.rkSummary').scrollIntoView({block:'nearest'})
+  }else if(btn.matches('.rkBench'))void open([record||r.group[0]])
   else if(btn.matches('.rkVariants'))details(row,btn,r.children)
   else if(btn.matches('.rkPick')){
    toggleRun(byIssue.get(+btn.dataset.pick))
@@ -524,17 +627,25 @@ export async function rankings(host,read,actions={}){
    btn.setAttribute('aria-expanded',String(!box.hidden))
   }
  }
- watch.onclick=()=>open([...comparison.values()])
- el('.rkOrder').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.sort||order.value)}
- order.oninput=()=>{descending=speed?order.value!=='ttft':['accuracy','outputRate','inputRate','decode','prefill'].includes(order.value);show()}
+ watch.onclick=()=>{
+  if(comparison.size<2){pickerOpen(true);return}
+  pickerOpen(false);void open([...comparison.values()])
+ }
+ el('#rkStatsUser').onclick=()=>{user.value=query.value='';show()}
+ user.onchange=()=>{if(query.value.trim().startsWith('@'))query.value='';show()}
  el('#rkToggle').onclick=()=>{filters.hidden=!filters.hidden;el('#rkToggle').setAttribute('aria-expanded',String(!filters.hidden))}
- el('#reverse').onclick=()=>choose(order.value)
+ el('#reverse').onclick=()=>{descending=!descending;show()}
  el('#clearSize').onclick=()=>{min.value=max.value='';show()}
  el('#rkReset').onclick=()=>{
   comparison.clear()
   filters.querySelectorAll('select').forEach(s=>s.selectedIndex=0)
   query.value=min.value=max.value=''
-  order.value=tabs[0]
+  pickerOpen(false)
+  user.value=''
+  view=actions.section?0:1
+  if(decode)decode.value=dec[0]
+  if(speed){prefill.value='p16';parallelism.value=''}
+  sorts()
   descending=true
   combined=true
   selected=root

@@ -33,6 +33,12 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.6 · Model families and comparison controls
+
+- Both world rankings group runs by main model name. Open Qwen4 to see individual sizes, editions, formats and hardware. The card shows the leading original configuration for the current sort, or a derivative if no original qualifies. Accuracy averages runs at the highest primary weight bit width within each configuration.
+- Filter by contributor and switch between single and paired metrics. Performance includes separate concurrency rankings by total or per-request throughput.
+- The comparison tray stays in reach while the suite switch scrolls away. Each suite remembers its own selections during the session.
+
 ## 1.5.5 · Publish from Truth Performance
 
 Select **Publish** in the measurement list or on a single result. With GitHub connected, choose **Confirm** to share that run’s metrics, hardware, engine and settings. Answers, reasoning text, keys and file paths stay private.
