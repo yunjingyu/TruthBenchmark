@@ -64,6 +64,20 @@ A stream stops on an exact repeating suffix within reasoning or answer text (at 
 
 ## 1.4.13
 
-Truth 200 and Truth Performance share the ranking browser. Performance groups matching configurations by median. Select individual runs for side-by-side metrics. Missing measurements are unranked.
+Truth 200 and Truth Performance share the ranking browser. The default Performance view shows each model’s best result for the selected metric. Select individual runs for side-by-side metrics. Missing measurements are unranked.
 
 The Windows model picker reads local inference process names and listening ports, then requests /v1/models on loopback without credentials. Manual entry remains available. Saved server addresses and model IDs are shared across projects on this PC. API keys are not saved. Only incomplete runs owned by the current project can resume. Opening the run library creates a read-only comparison.
+
+## Truth Performance · 랭킹 등록
+
+성능 측정 목록이나 단일 결과에서 **랭킹 등록 → 확인**을 누릅니다. GitHub가 연결되지 않았다면 먼저 연결합니다. 선택한 기록의 성능 수치, 장비, 엔진, 실행 설정이 GitHub 계정과 함께 공개됩니다. 답변, 추론 원문, 키와 파일 경로는 제외됩니다.
+
+- **등록 불가** 또는 **완료 후 등록**에 마우스를 올리면 이유를 확인할 수 있습니다. 공식 기본 설정에서 선택한 항목을 모두 완료해야 합니다. Real Chat을 포함했다면 5,000자 이상이어야 합니다.
+- **집계 중**에는 공개 순위표를 1분마다 확인합니다. **월드 #**는 평균 디코드 기준 모델별 최고 기록 순위입니다. 같은 모델의 나머지 기록은 **개별 #**로 구분합니다. 평균 디코드가 없는 공개 기록은 **등록 완료**로 표시됩니다.
+- 순위 버튼에서 **확인**하면 해당 결과만 월드 랭킹에서 내립니다. PC의 측정 기록은 유지됩니다. GitHub 이력에는 공개본이 남을 수 있습니다.
+
+## Publish a Truth Performance measurement
+
+Select **Publish → Confirm** on a measurement in the list or on its single-result screen. Connect GitHub first if prompted. Only the selected run’s metrics, hardware, engine and settings are shared with your account name. Answers, reasoning text, keys and paths are excluded.
+
+Complete all selected tasks using the official defaults. Real Chat requires at least 5,000 characters when included. Hover over a disabled button for the reason. **World #** ranks the best mean decode score per model. **Run #** ranks other measurements individually. Measurements without a mean decode score show **Published**. Select the rank and confirm to withdraw the result while keeping the local copy. GitHub history may retain previous versions.

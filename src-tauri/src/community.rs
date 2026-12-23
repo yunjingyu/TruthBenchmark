@@ -411,7 +411,7 @@ fn performance_issues(login:&str)->R {
             let Some(id)=title.strip_prefix("Performance ") else {continue};
             if !hex(id,32){continue}
             let Ok(row)=serde_json::from_str::<Value>(issue["body"].as_str().unwrap_or("")) else {continue};
-            out.push(json!({"id":id,"number":issue["number"],"row":row}));
+            out.push(json!({"id":id,"number":issue["number"],"created":issue["created_at"],"row":row}));
         }
         if rows.len()<100{break}
     }

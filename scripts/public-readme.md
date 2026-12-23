@@ -28,6 +28,14 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.5 · Publish from Truth Performance
+
+Select **Publish** in the measurement list or on a single result. With GitHub connected, choose **Confirm** to share that run’s metrics, hardware, engine and settings. Answers, reasoning text, keys and file paths stay private.
+
+Existing public results show their mean decode rank. **World #** ranks the best result per model. **Run #** ranks individual runs. Select the rank and confirm to withdraw only that result. The local copy stays on your PC.
+
+New submissions show **Updating** while rankings refresh. Hover over a disabled button to see why a measurement is ineligible.
+
 ## 1.5.4 · Windows first-run certificate fix
 
 On some Windows PCs, setup stopped with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` while downloading Truth 200. We reproduced this in 1.5.3 by isolating the embedded Python process from Windows certificate stores. With the usual system roots available, setup succeeded on the same PC.

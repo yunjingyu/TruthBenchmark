@@ -1,10 +1,11 @@
 import {invoke} from '@tauri-apps/api/core'
-import {dialog,modal,t,esc as h,toast} from './ui'
-import {signIn} from './community'
+import {dialog,modal,t,esc as h,icon,toast} from './ui'
+import {signIn,connectedAccount} from './community'
+import {baseId} from './community/rank.mjs'
 import {Result,good,rate,summary,settings,tasks,menu,removePerformance} from './performanceRun'
 
 type Public=Record<string,any>
-type Entry={id:string,number:number,row:Public}
+type Entry={id:string,number:number,row:Public,created?:string}
 const metric=(n?:number)=>Number.isFinite(n)?Number(n!.toFixed(1)):null
 function describe(r:Result){
  const p=r.profile,w=p.hardware||{},m=p.system?.memory?.[0],ram=w.ram||p.ram
@@ -37,11 +38,44 @@ function describe(r:Result){
  }
  return row
 }
-function permitted(r:Result,v:Public){
- return r.state==='done'&&r.suite==='truth-performance-v1'&&v.model!=='—'&&!r.plan.custom&&r.plan.seed===1512&&
- r.rows.length===r.plan.keys.length&&r.rows.length>0&&r.rows.every(x=>menu.includes(x.key)&&x.key!=='sustain'&&good(x)&&v[x.key]>0&&
-  (!(x.key in tasks)||x.prompt===tasks[x.key as keyof typeof tasks][2])&&
-  JSON.stringify(x.config)===JSON.stringify(settings(x.key,r.plan)))&&(!v.chat||v.chars>=5000)
+function unavailable(r:Result,v:Public){
+ if(r.state!=='done'||r.rows.length!==r.plan.keys.length||!r.rows.length||!r.rows.every(good))
+  return t('선택한 측정을 모두 완료해야 합니다.','Complete all selected measurements first.')
+ if(v.model==='—')return t('공개할 모델 이름을 확인할 수 없습니다.','The model name is unavailable.')
+ if(r.suite!=='truth-performance-v1'||r.plan.custom||r.plan.seed!==1512||r.rows.some(x=>
+   !menu.includes(x.key)||x.key==='sustain'||(x.key in tasks&&x.prompt!==tasks[x.key as keyof typeof tasks][2])||
+   JSON.stringify(x.config)!==JSON.stringify(settings(x.key,r.plan))))
+  return t('공식 항목과 기본 설정으로 측정한 기록만 등록할 수 있습니다.','Only official tasks with default settings qualify.')
+ if(v.chat!=null&&v.chars<5000)return t('Real Chat 답변이 5,000자 미만입니다.','Real Chat requires at least 5,000 characters.')
+ if(r.rows.some(x=>!(v[x.key]>0))||v.avg!=null&&!(v.tokens>0))
+  return t('유효한 속도와 토큰 수가 필요합니다. 캐시된 프리필은 제외됩니다.','Valid rates and token counts are required. Cached prefill is excluded.')
+ return ''
+}
+const keyOf=(r:Result)=>r.id.replaceAll('-','')
+function matchEntry(all:Entry[],r:Result,v:Public){
+ const exact=all.find(x=>x.id===keyOf(r))
+ if(exact)return exact
+ // The manually imported results predate run IDs. Never infer ownership from a model name.
+ if(!(v.avg>0&&v.tokens>0))return
+ const matches=all.filter(x=>x.number<=0&&['avg','tokens','conv','struct','prose','chat','chars','chatTokens','GB'].every(k=>x.row[k]===v[k]))
+ return matches.length===1?matches[0]:undefined
+}
+type Place={rank:number,individual:boolean}
+function placements(board:Public[]){
+ const rows=board.filter(r=>Number.isFinite(r.avg)).sort((a,b)=>b.avg-a.avg)
+ const leaders=new Map<string,number>(),result=new Map<Public,Place>()
+ let individual=0,world=0,last:number|undefined
+ rows.forEach((r,i)=>{
+  if(!i||rows[i-1].avg!==r.avg)individual=i+1
+  const model=baseId({name:r.model,quant:r.quant,bpw:r.bpw})
+  if(!leaders.has(model)){
+   if(last!==r.avg)world=leaders.size+1
+   last=r.avg
+   leaders.set(model,r.avg)
+   result.set(r,{rank:world,individual:false})
+  }else result.set(r,{rank:individual,individual:true})
+ })
+ return result
 }
 const notice=()=>t('월드 랭킹에서 내리면 다음 갱신 때 목록에서 빠집니다. GitHub 변경 이력과 기존 복사본은 남을 수 있습니다.','Withdrawal takes effect on refresh. GitHub history and prior copies may remain.')
 const label=(v:Public)=>h([v.model,v.quant,v.date,v.avg!=null?v.avg+' tok/s':'',v.draft].filter(Boolean).join(' · '))
@@ -61,78 +95,161 @@ async function withdraw(login:string,x:Entry){
  else if(x.number)await send(login,'remove',x.id,x.row,x.number)
  else await send(login,'hide',x.id,{withdraw:true})
 }
-export function manage(r:Result|undefined,del:boolean,refresh:()=>Promise<void>){
- const v=r&&describe(r),id=r?.id.replaceAll('-','')||''
- const title=del?t('성능 기록 삭제','Delete measurement'):t('월드 랭킹 공개 관리','Manage public results')
+// One lookup for the whole screen, including old runs. Only the confirmation
+// dialog can submit changes. Background refreshes never initiate GitHub login.
+export class PerformanceRanks {
+ private account=''
+ private own:Entry[]=[]
+ private board:Public[]=[]
+ private places=new Map<Public,Place>()
+ private loaded=false
+ private failed=false
+ private serial=0
+ private timer=0
+ private descriptions=new WeakMap<Result,Public>()
+ constructor(private paint:()=>void){}
+ stop(){clearTimeout(this.timer);this.serial++}
+ async refresh(boardOnly=false){
+  this.stop()
+  const serial=this.serial
+  try{
+   const login=boardOnly?this.account:await connectedAccount()
+   if(serial!==this.serial)return
+   const [own,board]=await Promise.all([boardOnly?this.own:login?entries(login):[],invoke<Public[]>('community_read',{resource:'performance'})])
+   if(serial!==this.serial)return
+   this.places=placements(board)
+   this.board=board;this.account=login;this.own=own;this.failed=false
+  }catch{this.failed=true}
+  if(serial!==this.serial)return
+  this.loaded=true
+  this.paint()
+  // Poll the public feed only. Recheck ownership on opening the list or a dialog.
+  if(this.failed||this.own.length)this.timer=window.setTimeout(()=>void this.refresh(!this.failed),60000)
+ }
+ button(r:Result,index?:number,disabled=false){
+  let v=this.descriptions.get(r)
+  if(!v){v=describe(r);this.descriptions.set(r,v)}
+  const linked=matchEntry(this.own,r,v)
+  const published=this.board.find(x=>x.id===(linked?.id??keyOf(r))&&
+   (!this.account||linked&&x.user===this.account)&&(!linked?.number||x.issue===linked.number))
+  const place=published&&this.places.get(published)
+  let state='linked',text=t('순위 확인 중','Checking'),hint=''
+  if(!navigator.onLine||this.failed){
+   text=t('순위 미확인','Unavailable');hint=t('연결을 확인한 뒤 다시 시도하세요.','Check your connection and retry.')
+  }else if(!this.loaded)disabled=true
+  else if(linked&&linked.number<0)text=t('다시 공개','Republish')
+  else if(published){
+   if(place){
+    state='ranked'
+    text=(place.individual?t('개별 ','Run '):t('월드 ','World '))+'#'+place.rank
+    hint=place.individual?t('평균 디코드 · 개별 기록 순위','Mean decode · individual results'):t('평균 디코드 · 모델별 최고 기록 순위','Mean decode · best per model')
+   }else{text=t('등록 완료','Published');hint=t('평균 디코드를 측정하지 않은 기록입니다.','Mean decode was not measured.')}
+  }else if(linked){
+   const stale=linked.created&&Date.now()-Date.parse(linked.created)>900000
+   text=stale?t('등록 확인','Check entry'):t('집계 중','Updating')
+   hint=t('월드 랭킹 반영 대기','Awaiting ranking refresh')+' · #'+linked.number
+  }else{
+   hint=unavailable(r,v)
+   if(hint){state='wait';disabled=true;text=r.state==='done'?t('등록 불가','Ineligible'):t('완료 후 등록','Finish to post')}
+   else{state='post';text=t('랭킹 등록','Publish')}
+  }
+  const where=index==null?'data-pf="sharing"':'data-share="'+index+'"'
+  return '<button type="button" '+where+' class="runRank '+state+'" title="'+h(hint||text)+'" aria-label="'+h([r.label||r.model,text,hint].filter(Boolean).join(' · '))+'" '+(disabled?'disabled':'')+'>'+icon(state==='post'?'Upload':'ChartNoAxesCombined',15)+h(text)+'</button>'
+ }
+}
+
+export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=>void){
+ const v=r&&describe(r)
+ const title=del?t('성능 기록 삭제','Delete measurement'):r?t('월드 랭킹','World rankings'):t('내 공개 기록','My public results')
  dialog(title,'<div class="padded stack pfManage">'+(v?'<strong>'+label(v)+'</strong>':'')+
   (del?'<label class="check"><input type="checkbox" id="pfLocal" checked>'+t('이 PC에서 삭제','Delete from this PC')+'</label><label class="check"><input type="checkbox" id="pfRemote">'+t('월드 랭킹에서도 내리기','Withdraw from world rankings')+'</label>':'')+
-  '<div id="pfRemoteBox" '+(del?'hidden':'')+'><button id="pfLink">'+t('GitHub 연결 · 내 공개 기록 확인','Connect GitHub · Check my results')+'</button><div class="stack" id="pfEntries"></div></div>'+
-  '<small>'+notice()+'</small><div id="pfFeedback" role="status"></div><div class="row end"><button id="pfCancel">'+t('취소','Cancel')+'</button><button class="primary" id="pfApply">'+t('선택한 기록 삭제','Delete selected')+'</button></div></div>')
+  '<div id="pfRemoteBox" class="stack" hidden><small id="pfUser"></small><div class="stack" id="pfEntries"></div><div id="pfFeedback" role="status"></div></div>'+
+  '<div class="row end"><button id="pfCancel">'+t('취소','Cancel')+'</button><button class="primary" id="pfApply"></button></div></div>','small')
  const d=modal(),el=(s:string)=>d.querySelector<HTMLInputElement>('#pf'+s)!
- const apply=el('Apply'),link=d.querySelector<HTMLButtonElement>('#pfLink')!,box=el('Entries'),out=el('Feedback')
- let login='',match:Entry|undefined,mode=del?'delete':'',working=false
- const sync=()=>{
-  apply.disabled=working||!mode||(del&&(!el('Local').checked&&!el('Remote').checked||el('Remote').checked&&!match))
-  apply.hidden=!mode
-  el('RemoteBox').hidden=del&&!el('Remote').checked
+ const root=el('RemoteBox'),out=el('Feedback'),box=el('Entries'),yes=d.querySelector<HTMLButtonElement>('#pfApply')!
+ const remote=el('Remote'),local=el('Local'),cancel=el('Cancel'),close=d.querySelector<HTMLButtonElement>('#closeModal')!
+ const live=()=>root.isConnected&&d.open
+ let login='',match:Entry|undefined,mode='',working=false,checking=false
+ function sync(){
+  const useRemote=!del||remote.checked
+  root.hidden=!useRemote
+  const connect=useRemote&&mode==='connect'
+  yes.textContent=connect?t('GitHub 연동하기','Connect GitHub'):mode==='retry'&&useRemote?t('다시 확인','Retry'):t('확인','Confirm')
+  yes.hidden=!r&&!mode&&!checking
+  yes.disabled=working||checking||(!useRemote&&!local.checked)||(useRemote&&!mode)
+  if(del){local.disabled=remote.disabled=working||checking}
+  cancel.disabled=close.disabled=working
  }
- if(del)el('Local').onchange=el('Remote').onchange=sync
- el('Cancel').onclick=()=>d.close()
- async function run(fn:()=>Promise<void>){
-  if(working)return
-  working=true;out.textContent=t('확인 중…','Checking…')
-  const controls=Array.from(d.querySelectorAll('input,button'))
-  controls.forEach(b=>b.setAttribute('disabled',''))
-  d.oncancel=e=>e.preventDefault()
-  try{await fn()}catch(e){out.textContent=String(e)}
-  finally{working=false;d.oncancel=null;controls.forEach(b=>b.removeAttribute('disabled'));sync()}
+ d.oncancel=e=>{if(working)e.preventDefault()}
+ cancel.onclick=()=>d.close()
+ function confirmRemoval(x:Entry){
+  match=x;mode='remove'
+  box.innerHTML=(r?'':'<strong>'+label(x.row)+'</strong>')+'<p>'+t('이 기록을 월드 랭킹에서 내릴까요? 개인 기록은 유지됩니다.','Withdraw this result from world rankings? Your local copy will be kept.')+'</p><small>'+notice()+'</small>'
+  sync()
  }
- link.onclick=()=>void run(async()=>{
-  login=await signIn(link,out)
-  link.disabled=true
-  const all=await entries(login)
-  out.textContent=''
-  link.hidden=true
-  box.innerHTML='<small>GitHub · @'+h(login)+'</small>'
-  if(!r||!v){
-   if(!all.some(x=>x.number>=0))out.textContent=t('공개 기록이 없습니다.','No public results.')
-   for(const x of all.filter(x=>x.number>=0)){
-    const b=document.createElement('button')
-    b.innerHTML=label(x.row)+' · '+t('내리기','Withdraw')
-    b.onclick=()=>{match=x;mode='remove';box.innerHTML='<strong>'+label(x.row)+'</strong>';apply.textContent=t('월드 랭킹에서 내리기','Withdraw result');sync()}
-    box.append(b)
+ async function prepare(connect=false){
+  if(checking||working)return
+  checking=true;mode='';match=undefined;box.innerHTML='';out.textContent=t('확인 중…','Checking…');sync()
+  try{
+   login=connect?await signIn(yes,out):await connectedAccount()
+   if(!live())return
+   if(!login){mode='connect';out.textContent=t('GitHub를 연결하면 등록 여부를 확인합니다.','Connect GitHub to check this result.');return}
+   el('User').textContent='GitHub · @'+login
+   const all=await entries(login)
+   if(!live())return
+   out.textContent=''
+   if(!r||!v){
+    if(!all.some(x=>x.number>=0))out.textContent=t('공개 기록이 없습니다.','No public results.')
+    for(const x of all.filter(x=>x.number>=0)){
+     const b=document.createElement('button')
+     b.innerHTML=label(x.row)+' · '+t('내리기','Withdraw')
+     b.onclick=()=>confirmRemoval(x)
+     box.append(b)
+    }
+    return
    }
-   return
+   match=matchEntry(all,r,v)
+   if(match&&match.number>=0){
+    if(del){mode='remove';box.innerHTML='<small>'+notice()+'</small>'}
+    else confirmRemoval(match)
+   }else if(del){
+    match=undefined
+    out.textContent=t('공개된 기록이 없습니다. 내리기를 해제하면 개인 기록만 삭제할 수 있습니다.','No public entry. Uncheck withdrawal to delete only the local result.')
+   }else if(match){
+    mode='restore'
+    box.innerHTML='<p>'+t('기존 기록을 월드 랭킹에 다시 공개할까요?','Republish this result to world rankings?')+'</p>'
+   }else{
+    const reason=unavailable(r,v)
+    if(reason){out.textContent=reason;return}
+    mode='publish'
+    box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.')+'</small>'
+   }
+  }catch(e){if(live()){mode='retry';out.textContent=String(e)}}
+  finally{checking=false;if(live())sync()}
+ }
+ if(del){
+  local.onchange=sync
+  remote.onchange=()=>{if(remote.checked)void prepare();else sync()}
+  sync()
+ }else void prepare()
+ yes.onclick=async()=>{
+  if(working||checking||yes.disabled)return
+  const useRemote=!del||remote.checked,erase=del&&local.checked
+  if(useRemote&&(mode==='connect'||mode==='retry')){void prepare(mode==='connect');return}
+  working=true;sync()
+  if(useRemote)out.textContent=mode==='remove'?t('내리는 중…','Withdrawing…'):t('등록 중…','Publishing…')
+  try{
+   if(useRemote){
+    if(mode==='publish'&&r&&v)await send(login,'publish',keyOf(r),v)
+    else if(match&&(mode==='remove'||mode==='restore'))await withdraw(login,match)
+    else throw Error(t('등록 상태를 다시 확인하세요.','Recheck publication status.'))
+   }
+   if(erase&&r)await removePerformance(r.id)
+   if(live())d.close()
+   refresh(erase)
+   toast(useRemote&&mode==='remove'?t('랭킹에서 내리기를 요청했습니다.','Withdrawal submitted.'):erase?t('개인 기록을 삭제했습니다.','Local record deleted.'):t('등록 요청 완료 · 집계 중','Submitted · awaiting ranking refresh'))
+  }catch(e){
+   if(live()){out.textContent=String(e);mode='retry';working=false;sync();root.hidden=false}
   }
-  match=all.find(x=>x.id===id)||all.find(x=>x.number<=0&&['avg','tokens','conv','struct','prose','chat','chars','chatTokens','GB'].every(k=>x.row[k]===v[k]))
-  if(match&&match.number<0&&!del){
-   mode='restore'
-   box.innerHTML+='<strong>'+label(match.row)+'</strong>'
-   apply.textContent=t('기존 기록 다시 공개','Restore public result')
-  }else if(match&&match.number>=0){
-   box.innerHTML+='<strong>'+t('공개 기록','Public result')+' · '+label(match.row)+'</strong>'
-   if(!del){mode='remove';apply.textContent=t('월드 랭킹에서 내리기','Withdraw result')}
-  }else if(del){
-   match=undefined;el('Remote').checked=false
-   out.textContent=t('연결된 공개 기록이 없습니다. 개인 기록만 삭제할 수 있습니다.','No linked public record. Local deletion only.')
-  }else if(permitted(r,v)){
-   mode='publish';apply.textContent=t('월드 랭킹에 공개','Publish result')
-   box.innerHTML+='<p>'+t('GitHub에 다음 정보와 측정 수치, 샘플링 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Publish these details, metrics and sampling settings on GitHub. No answers, reasoning, keys or paths.')+'</p><small>'+h([v.engine,v.gpu,v.cpu,v.ram,v.os,v.driver,v.kv,v.context,v.slots,v.bpw,v.GB].join(' · '))+'</small>'
-  }else out.textContent=t('기본 설정으로 완료한 공식 항목만 공개할 수 있습니다. 실제 채팅은 5,000자 이상이어야 합니다.','Only completed official preset tasks qualify. Real Chat requires 5,000 characters.')
- })
- apply.onclick=()=>void run(async()=>{
-  const local=del&&el('Local').checked,remote=del&&el('Remote').checked||mode==='remove'
-  if(remote){
-   if(!match||match.number<0)throw Error(t('먼저 공개 기록을 확인하세요.','Check the public record first.'))
-   await withdraw(login,match)
-   if(del){el('Remote').checked=false;match=undefined}
-  }
-  if(mode==='restore'&&match)await withdraw(login,match)
-  if(mode==='publish')await send(login,'publish',id,v)
-  if(local&&r)await removePerformance(r.id)
-  d.close()
-  if(local)await refresh()
-  toast(remote?t('랭킹에서 내리기를 요청했습니다.','Withdrawal submitted.'):local?t('개인 기록을 삭제했습니다.','Local record deleted.'):t('공개 요청 완료 · 랭킹 갱신 대기','Submitted · awaiting ranking refresh'))
- })
- sync()
+ }
 }

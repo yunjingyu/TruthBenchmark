@@ -1,4 +1,4 @@
-import {manage} from './performanceShare'
+import {manage,PerformanceRanks} from './performanceShare'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
@@ -121,6 +121,15 @@ function configure(s:Session,locked?:Endpoint[],rememberRun=false,prior?:Result)
 
 class PerformanceScreen {
  private gauge=new LiveGauge()
+ private ranks=new PerformanceRanks(()=>{
+  if(!this.root.isConnected||this.controller)return
+  this.root.querySelectorAll<HTMLElement>('[data-share]').forEach(b=>{
+   const i=Number(b.dataset.share)
+   b.outerHTML=this.ranks.button(this.catalog[i],i,this.session.board.running||this.session.starting)
+  })
+  const detail=this.root.querySelector<HTMLElement>('[data-pf="sharing"]')
+  if(detail&&this.picks.length===1)detail.outerHTML=this.ranks.button(this.picks[0])
+ })
  root=document.createElement('div')
  picks:Result[]=[]
  tab=0
@@ -144,6 +153,7 @@ class PerformanceScreen {
   this.render()
  }
  close(){
+  this.ranks.stop()
   this.gauge.stop()
   this.root.remove()
   if(hubMode){
@@ -160,6 +170,7 @@ class PerformanceScreen {
   const records=await history()
   if(this.controller||!this.root.isConnected)return
   this.catalog=records
+  if(records.length)void this.ranks.refresh();else this.ranks.stop()
   this.picks=[]
   this.render()
  }
@@ -206,7 +217,7 @@ class PerformanceScreen {
      <time>${when.toLocaleDateString(locale,{month:'short',day:'numeric',year:'numeric'})}<small>${when.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})}</small></time>
      <div class="projectActions"><input type="checkbox" data-pickrun="${i}" aria-label="${t('비교 선택 ','Select ')+h(r.label)}" ${this.selected.has(r.id)?'checked':''}>
      <button class="icon" data-again="${i}" title="${again}" aria-label="${again}" ${disabled?'disabled':''}>${icon('Settings2',17)}</button>
-     <button data-share="${i}" ${disabled?'disabled':''}>${icon('Globe2',15)}${t('공개 관리','Sharing')}</button>
+     <div class="projectRanks pfRank">${this.ranks.button(r,i,disabled)}</div>
      <button class="icon removeProjectButton" data-delete="${i}" aria-label="${t('기록 삭제','Delete record')}" title="${t('기록 삭제','Delete record')}" ${disabled?'disabled':''}>${icon('Trash2',16)}</button></div>
     </article>`
    }).join('')||'<p>'+t('표시할 측정 기록이 없습니다.','No measurements to show.')+'</p>'
@@ -224,7 +235,10 @@ class PerformanceScreen {
    if(!b)return
    if(b.dataset.share!=null||b.dataset.delete!=null){
     const item=this.catalog[Number(b.dataset.share??b.dataset.delete)]
-    manage(item,b.dataset.delete!=null,async()=>{this.selected.delete(item.id);await this.init()})
+    manage(item,b.dataset.delete!=null,removed=>{
+     if(removed){this.selected.delete(item.id);void this.init().catch(toast)}
+     else void this.ranks.refresh()
+    })
     return
    }
    if(b.dataset.openrun!=null){this.picks=[this.catalog[+b.dataset.openrun]];this.tab=0;this.render()}
@@ -251,7 +265,7 @@ class PerformanceScreen {
   const r=this.picks[0]
   const scroll=this.root.querySelector('.pfbody')?.scrollTop||0
   this.root.innerHTML='<nav>'+mark+'<strong>Truth Benchmark</strong>'+button('history',icon('ArrowLeft')+'Truth Performance','pftab',running)+button('scores',icon('ChartColumn')+t('개인 순위','Local ranks'),'pftab',running)+'<span></span>'+
-    (r?(this.picks.length===1&&!running?button('sharing',icon('Globe2')+t('공개 관리','Sharing')):'')+button('compare',icon('ChartColumn')+t('결과 비교','Compare'),'',running)+button('png',icon('Download')+'PNG')+button('mp4',icon('Video')+'MP4','',running):'')+
+    (r?(this.picks.length===1&&!running?'<div class="projectRanks pfRank">'+this.ranks.button(r)+'</div>':'')+button('compare',icon('ChartColumn')+t('결과 비교','Compare'),'',running)+button('png',icon('Download')+'PNG')+button('mp4',icon('Video')+'MP4','',running):'')+
    (running?button('stop',icon('CircleStop')+t('측정 중지','Stop'),'stop'):button('start',icon('Play')+t('측정 시작','Start'),'primary',this.session.board.running||this.session.starting))+'</nav>'+
    '<div class="pfbody">'+(!r?'<div class="pfempty"><h1>Truth Performance</h1><p>'+t('작업별 디코드　/　장문 프리필　/　동시 요청　/　실제 채팅','Decode　/　Prefill　/　Concurrency　/　Real Chat')+'</p>'+button('start',t('서버 연결 · 측정 항목 선택','Connect & choose tasks'),'primary',this.session.board.running||running)+button('history',t('저장된 결과 열기','Open history'))+'</div>':this.picks.length===1?single(r):compare(this.picks,this.tab))+'</div>'
   this.root.querySelector('.pfbody')!.scrollTop=scroll
@@ -277,8 +291,8 @@ class PerformanceScreen {
  }
  async action(id:string){
   const s=this.session,r=this.picks[0]
-  if(id==='published'){manage(undefined,false,()=>this.init());return}
-  if(id==='sharing'&&r&&!busy){manage(r,false,()=>this.init());return}
+  if(id==='published'){manage(undefined,false,()=>void this.ranks.refresh());return}
+  if(id==='sharing'&&r&&!busy){manage(r,false,()=>void this.ranks.refresh());return}
   if(id==='stop'){this.controller?.abort();return}
   if(id==='close'&&!busy){this.close();return}
   if(id==='start'&&!busy&&!s.board.running&&!s.starting){
@@ -322,6 +336,7 @@ class PerformanceScreen {
  }
  async execute(endpoints:Endpoint[],plan:Plan){
   if(busy)return false
+  this.ranks.stop()
   this.controller=new AbortController();busy=true
   const results:Result[]=[]
   try{
@@ -342,7 +357,10 @@ class PerformanceScreen {
     this.picks[0].state='partial'
    }
    return false
-  }finally{busy=false;this.controller=undefined;this.render()}
+  }finally{
+   busy=false;this.controller=undefined;this.render()
+   if(this.root.isConnected&&this.picks.length===1)void this.ranks.refresh()
+  }
  }
 }
 export function openPerformance(s:Session,hub=false){
