@@ -1,4 +1,6 @@
-# Community rankings · 1.4
+# Community rankings
+
+[시스템 정보 수집 및 월드 랭킹 공개 안내](system-information.md) · [System information and public rankings](system-information.md#english)
 
 [Public rankings](https://yunjingyu.github.io/TruthBenchmark-Results/) · [Collector and scoring](https://github.com/yunjingyu/TruthBenchmark-Results)
 

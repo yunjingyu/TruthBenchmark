@@ -157,4 +157,4 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 
 © 2026 BaireDon · [MIT](LICENSE) · [기여 및 AI PR](CONTRIBUTING.md) · [보안](SECURITY.md) · [고지](NOTICE.txt)
 
-[커뮤니티 랭킹](https://yunjingyu.github.io/TruthBenchmark-Results/) · [참여 설정과 공개 범위](docs/community.md)
+[커뮤니티 랭킹](https://yunjingyu.github.io/TruthBenchmark-Results/) · [참여 설정과 공개 범위](docs/community.md) · [시스템 정보 수집 및 공개 안내](docs/system-information.md)

@@ -26,7 +26,7 @@ FILES = (
     "scripts/prepare_video.py", "scripts/public_notices.py", "scripts/prepare_grader.py", "scripts/topics.json", "scripts/lcb-index.json",
     "scripts/cacert.pem", "scripts/setup_ca.py", "scripts/bootstrap.py", "grader/worker.py", "grader/isolate.py", "grader/wasi_runner.py",
     "grader/fetch_lcb.py", "grader/fetch_gpqa.py", "scripts/public-readme.md",
-    "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml", ".github/workflows/public-linux.yml",
+    "docs/system-information.md", "docs/community.md", "docs/video.md", "docs/release.md", "docs/packs.md", "docs/build.md", "docs/distribution.md", ".github/workflows/public-windows.yml", ".github/workflows/public-linux.yml",
 )
 CODE = ("linux/*.rs", "web/*.py", "web/shim/*.js", "scripts/upstream-notices/*.txt", "src/*.ts", "src/*.css", "src/community/*.mjs", "src/community/*.css", "src-tauri/src/*.rs", "src-tauri/src/local_openai.ps1", "src-tauri/capabilities/*.json")
 
