@@ -33,6 +33,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.12
+
+Ranking comparison videos now show model names and reasoning settings separately. Long names are shortened in the middle to keep the text readable. The scorecard identifies each run by submission number and reasoning setting.
+
 ## 1.5.11
 
 Show the reported context window in Benchmark and Performance settings. Prefer the active server window over the model maximum.

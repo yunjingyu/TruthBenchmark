@@ -24,7 +24,10 @@ export function videoRange(data: RaceData, first: number, last: number): RaceDat
     throw new RangeError(data.lang === 'ko' ? '문항 범위를 확인하세요.' : 'Check the question range.')
   return {
     title: data.title, lang: data.lang,
-    models: data.models.map(({name, color}) => ({name, color})),
+    // Preserve the separate display fields. The fallback name combines all
+    // ranking metadata into one string and cannot fit a regular model cell.
+    models: data.models.map(({name, color, rankingLabel}) =>
+      rankingLabel ? {name, color, rankingLabel: {...rankingLabel}} : {name, color}),
     questions: data.questions.slice(first - 1, last),
     results: data.results.map(row => row.slice(first - 1, last)),
     range: first === 1 && last === total ? undefined : { start: first - 1, total },

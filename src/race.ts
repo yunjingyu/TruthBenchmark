@@ -151,6 +151,32 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
     c!.textAlign = align
     c!.fillText(text, x, y, max)
   }
+  // Canvas fillText(maxWidth) can squeeze a whole identity to a few pixels
+  // per glyph. Scale the font uniformly, then keep both ends of long IDs.
+  function modelText(x:number,y:number,text:string,size:number,weight:number,color:string,
+                     align:CanvasTextAlign,width:number) {
+    const ctx=c!
+    const font=(px:number)=>weight+' '+px+'px "Segoe UI","Noto Sans KR","Malgun Gothic",sans-serif'
+    ctx.font=font(size)
+    const measured=ctx.measureText(text).width
+    if(measured>width){
+      size*=Math.max(.84,width/measured)
+      ctx.font=font(size)
+      if(ctx.measureText(text).width>width){
+        const chars=Array.from(text)
+        let left=0,right=chars.length
+        while(left<right){
+          const n=Math.ceil((left+right)/2),tail=Math.floor(n/3)
+          const candidate=chars.slice(0,n-tail).join('')+'…'+(tail?chars.slice(-tail).join(''):'')
+          if(ctx.measureText(candidate).width<=width)left=n
+          else right=n-1
+        }
+        const tail=Math.floor(left/3)
+        text=chars.slice(0,left-tail).join('')+'…'+(tail?chars.slice(-tail).join(''):'')
+      }
+    }
+    txt(x,y,text,size,weight,color,align,width)
+  }
   function dot(x: number, y: number, radius: number, fill: string) {
     c!.fillStyle = fill
     c!.beginPath()
@@ -269,8 +295,8 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
   const tokenX=ranked?674:327
   txt(82, 242, t('모델', 'Model'), 18, 620, dim)
   if(ranked)txt(553,242,t('추론 설정','Reasoning'),18,650,dim,'center')
-  txt(tokenX, 242, t('누적 생성 토큰', 'Cumulative tokens'), 20, 700,fg,'left',ranked?164:220)
-  if (rows.some(r => r.missing)) txt(ranked?850:548, 242, t('* 집계된 토큰만', '* Reported tokens only'), 15, 550, sub,'left',ranked&&!summary?77:190)
+  txt(tokenX, 242, t('누적 생성 토큰', 'Cumulative tokens'), ranked&&en?18:20, 700,fg,'left',ranked?164:220)
+  if (rows.some(r => r.missing)) txt(ranked?850:548, 242, ranked&&!summary?t('* 일부 집계','* Partial'):t('* 집계된 토큰만', '* Reported tokens only'), 15, 550, sub,'left',ranked&&!summary?77:190)
   if (!summary) txt(1048, 242, t('이번 문항', 'This question'), 17, 600, dim, 'right')
   txt(1188, 242, summary ? t('정답 수', 'Correct') : t('판정', 'Result'), 18, 620, dim, 'center')
   txt(1509, 242, t('누적 정답률', 'Accuracy'), 19, 690, fg, 'right')
@@ -287,11 +313,11 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
     const size = Math.min(1, scale * 1.17)
     const identity=model.rankingLabel
     if(identity){
-      txt(82,y-27*scale,identity.base,22*size,730,color,'left',351)
-      txt(82,y,identity.variant,19*size,600,fg,'left',351)
-      txt(82,y+27*scale,identity.who,18*size,600,dim,'left',183)
-      txt(553,y-15*scale,identity.reasoning,22*size,730,color,'center',196)
-    }else txt(82, y - 14 * scale, model.name, 22 * size, 730, color, 'left', 204)
+      modelText(82,y-27*scale,identity.base,22*size,730,color,'left',351)
+      modelText(82,y,identity.variant,19*size,600,fg,'left',351)
+      modelText(82,y+27*scale,identity.who,18*size,600,dim,'left',183)
+      modelText(553,y-15*scale,identity.reasoning,22*size,730,color,'center',196)
+    }else modelText(82, y - 14 * scale, model.name, 22 * size, 730, color, 'left', 204)
     const recent = live ? Math.min(revealed, cursor + 1 - (finished(verdict) ? 0 : 1)) : revealed
     for (let k = 0; k < 7; k++) {
       const i = recent - 7 + k, x = identity?282+k*23:92+k*28, s = row[i]?.status
@@ -353,7 +379,7 @@ export function drawRace(canvas: HTMLCanvasElement, data: RaceData, position: nu
   const highlighted = first || summary ? -1 : active
   rows.forEach(({ model }, m) => {
     const y = gridY + (m + .5) * rowPitch
-    txt(69, y, model.rankingLabel?.short??model.name, 19 * rowScale, 680, model.color, 'left', 158)
+    modelText(69, y, model.rankingLabel?.short??model.name, 19 * rowScale, 680, model.color, 'left', 158)
   })
   const compact = groups.some(g => g.width < 62)
   if (compact) {
