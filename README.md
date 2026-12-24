@@ -15,6 +15,7 @@
   <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
   <a href="#install">One-line install</a> &nbsp;·&nbsp;
   <a href="#world-benchmark-rankings">Rankings</a> &nbsp;·&nbsp;
+  <a href="ROADMAP.md">Roadmap</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">Comparison board</a> &nbsp;·&nbsp;
   <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">Video export</a> &nbsp;·&nbsp;
