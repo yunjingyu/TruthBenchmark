@@ -236,6 +236,17 @@ function highestBitAverage(rows){
  const top=rows.filter(r=>primaryBits(r.header.profile)===bits)
  return {bits,accuracy:100*top.reduce((sum,r)=>sum+r.correct,0)/top.reduce((sum,r)=>sum+r.total,0)}
 }
+export function leaderTabs(leaders,activeSection,t){
+ return `<div class="rkOrder rkLeaders" role="group" aria-label="${t('영역별 정답률 순위','Accuracy leaders by section')}">
+  ${leaders.map((label,i)=>'<button data-leader="'+(i-1)+'" aria-pressed="'+(activeSection===i-1)+'">'+esc(label)+'</button>').join('')}
+ </div>`
+}
+export function bindLeaders(host,onLeader){
+ host.querySelector('.rkLeaders').onclick=e=>{
+  const button=e.target.closest('[data-leader]')
+  if(button)onLeader(Number(button.dataset.leader))
+ }
+}
 const rankingState=new Map()
 export async function rankings(host,read,actions={}){
  const t=actions.t||((ko,en)=>en)
@@ -278,6 +289,8 @@ export async function rankings(host,read,actions={}){
  const pick=t('모델 선택','Models')
  const scope=speed?'performance':'bench:'+actions.scope
  const saved=rankingState.get(scope)||{}
+ const leaders=actions.leaders
+ const activeSection=actions.section?.index??-1
  const modesView=speed?[t('디코드','Decode'),t('디코드 + 프리필','Decode + Prefill'),t('프리필','Prefill')]:[t('정답률','Accuracy'),t('정답률 + 디코드','Accuracy + Decode'),t('디코드','Decode')]
  const drop=(id,label,entries)=>'<select id="'+id+'" aria-label="'+label+'" title="'+label+'">'+entries.map(option).join('')+'</select>'
  const dec=speed?['avg','peak','conv','struct','prose','chat']:['decode','outputRate']
@@ -296,7 +309,8 @@ export async function rankings(host,read,actions={}){
  <button id="rkToggle" aria-expanded="false" aria-controls="rkFilters">${sliders}<span>${t('필터','Filters')}</span></button>
  </div>
  <div class="rkViews">
- <div class="rkOrder">${modesView.slice(0,actions.section?1:3).map((v,i)=>'<button data-view="'+i+'">'+v+'</button>').join('')}</div>
+ ${leaders?leaderTabs(leaders,activeSection,t):''}
+ <div class="rkOrder rkMetrics" ${leaders&&actions.section?'hidden':''}>${modesView.slice(0,actions.section?1:3).map((v,i)=>'<button data-view="'+i+'">'+v+'</button>').join('')}</div>
  ${actions.section?'':field('rkDecode',t('디코드 기준','Decode metric'),dec)}
  ${speed?field('rkPrefill',t('프리필 길이','Prefill length'),pre)+drop('rkParallel',parallel,[['',parallel],...[1,2,4,8,16].map(n=>['c'+n,parallel+' ×'+n])]):''}
  <div class="rkSort"><select id="sortBy" aria-label="${t('순위 기준','Rank by')}"></select><button id="reverse"></button></div>
@@ -410,7 +424,25 @@ export async function rankings(host,read,actions={}){
  }
  const groupToggle=el('#rkGroup'),order=el('#sortBy'),min=el('#gbmin'),max=el('#gbmax')
  const decode=el('#rkDecode'),prefill=el('#rkPrefill'),parallelism=el('#rkParallel')
- let combined=true,view=actions.section?0:saved.view??1
+ let combined=true,view=actions.section||leaders?0:saved.view??1
+ if(leaders){
+  bindLeaders(host,actions.onLeader)
+  if(saved.filters){
+   const state=saved.filters
+   query.value=state.search
+   combined=state.combined
+   for(const [id,val] of state.values){
+    const control=el('#'+id)
+    control.value=val
+    if(control.selectedIndex===-1)control.selectedIndex=0
+   }
+   for(const part of state.path){
+    const next=selected.children.get(modelKey(part))
+    if(!next)break
+    selected=next
+   }
+  }
+ }
  if(decode)decode.value=saved.dec||dec[0]
  if(speed){prefill.value=saved.pre||'p16';parallelism.value=saved.cc||''}
  const primary=()=>speed?decode.value:'accuracy'
@@ -422,10 +454,10 @@ export async function rankings(host,read,actions={}){
   if(keys.includes(preferred))order.value=preferred
   descending=speed?order.value!=='ttft':['accuracy','outputRate','inputRate','decode','prefill'].includes(order.value)
  }
- sorts(actions.section?'accuracy':saved.sort)
- if(!actions.section&&saved.sort===order.value)descending=saved.descending
+ sorts(actions.section||leaders?'accuracy':saved.sort)
+ if(!actions.section&&!leaders&&saved.sort===order.value)descending=saved.descending
  groupToggle.onclick=()=>{combined=!combined;show()}
- el('.rkOrder').onclick=e=>{
+ el('.rkMetrics').onclick=e=>{
   const b=e.target.closest('[data-view]')
   if(!b)return
   if(speed)parallelism.value=''
@@ -443,13 +475,17 @@ export async function rankings(host,read,actions={}){
   const invalid=!min.validity.valid||!max.validity.valid||lo>hi
   const c=parallelism?.value
   const second=c?(k===c?'each'+c.slice(1):c):view===1?(k===primary()?secondary():k===secondary()?primary():null):null
+  if(leaders)saved.filters={search:query.value,path:selected.path,combined,
+   values:[user,...filters.querySelectorAll('select,input')].map(control=>[control.id,control.value])}
   if(!actions.section)Object.assign(saved,{view,dec:decode.value,pre:prefill?.value,cc:c,sort:k,descending})
   if(decode)decode.hidden=!!c||view===(speed?2:0)
   if(prefill)prefill.hidden=!!c||view===0
   el('#reverse').textContent=descending?'↓':'↑'
   el('#reverse').title=descending?t('내림차순','Descending'):t('오름차순','Ascending')
   for(const b of host.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(!c&&Number(b.dataset.view)===view))
-  el('.rkBasis').textContent=c?col[k]:[k,second].includes('outputRate')?t('합산 출력은 동시 요청 포함','Total output includes concurrent requests'):''
+  el('.rkBasis').textContent=leaders&&k==='accuracy'&&records.length
+   ?t('정답 수 / ','Correct / ')+records[0].total+t('문항',' questions')
+   :c?col[k]:[k,second].includes('outputRate')?t('합산 출력은 동시 요청 포함','Total output includes concurrent requests'):''
   const match=(sel,v)=>!el(sel).value||el(sel).value===v
   const rows=selected.rows.filter(r=>{
    const p=r.header.profile
@@ -467,9 +503,9 @@ export async function rankings(host,read,actions={}){
   const combine=combined&&upper
   companionKey=second
   const tieKey=second||(k==='accuracy'?decode?.value:k==='avg'?'p16':null)
-  const {ordered,groups:variants,leaders}=rankedRuns(rows,k,descending,tieKey)
+  const {ordered,groups:variants,leaders:topRuns}=rankedRuns(rows,k,descending,tieKey)
   candidates=ordered
-  current=(combine?leaders:placed(ordered,k)).map(({run,place})=>({
+  current=(combine?topRuns:placed(ordered,k)).map(({run,place})=>({
    ...run,place,children:combine?variants.get(familyId(run)):[run]
   }))
   const stats=el('#rkStatsUser')
@@ -507,7 +543,7 @@ export async function rankings(host,read,actions={}){
     <div class="rkName"><div class="rkTitle" data-long="${name.length>30}"><strong title="${esc(model(p))}">${esc(name)}</strong>${!line&&bitsLabel?'<b>'+esc(bitsLabel)+'</b>':''}</div>
     <div class="${line?'rkInline':'rkStats'}">${speed||line?'':scheduleTag(r.header.settings)}${info.filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
     ${line?'':`<div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
-    <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line&&!companion?'':'<span>'+esc(caption)+'</span>'}</div>
+    <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line&&!companion&&!leaders?'':'<span>'+esc(caption)+'</span>'}</div>
     <div class="rkGo">
      <button class="rkOwner" data-user="${esc(norm(r.user))}" title="${esc(t('기여자별 기록','Contributor runs')+' · '+owner)}">${person}<span>${esc(owner)}</span></button>
      <button class="rkSettings" aria-expanded="false" title="${settingsLabel}" aria-label="${settingsLabel}">${line?gear:sliders+settingsLabel+down}</button>
@@ -692,7 +728,7 @@ export async function rankings(host,read,actions={}){
   query.value=min.value=max.value=''
   pickerOpen(false)
   user.value=''
-  view=actions.section?0:1
+  view=actions.section||leaders?0:1
   if(decode)decode.value=dec[0]
   if(speed){prefill.value='p16';parallelism.value=''}
   sorts()

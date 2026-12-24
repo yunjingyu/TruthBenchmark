@@ -8,9 +8,9 @@ import {baseURL} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
-import {cleanSettings,PACK,packLength,packName,sectionIndex,scopeRecords,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
+import {cleanSettings,PACK,CHALLENGE,packLength,packName,sectionIndex,scopeRecords,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
 import {validate,stable,unpack} from './community/check.mjs'
-import {rankings} from './community/rank.mjs'
+import {rankings,leaderTabs,bindLeaders} from './community/rank.mjs'
 import './community/rank.css'
 import './community.css'
 
@@ -214,6 +214,9 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
  if(previous){$('#packRankWrap').replaceWith(previous);return}
  const root=$<HTMLSelectElement>('#rankRoot'),part=$<HTMLSelectElement>('#rankPart'),source=$<HTMLSelectElement>('#rankSource')
  let current:Scope|undefined
+ let snapshot:unknown
+ const personalSelection={search:'',ids:new Set<string>()}
+ let focusLeader=false
  function reset(){
   const host=document.createElement('div')
   host.id='communityRanks'
@@ -224,22 +227,42 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
   current=scope
   const host=reset(),valid=()=>host.isConnected&&modal().open
   const {section,indexes}=scope
+  const hash=scope.root.hash,challenge=hash===CHALLENGE
+  const index=section?sectionIndex(hash,indexes[0]):-1
+  const leaders=challenge?[t('전체 1등','Overall #1'),t('툴 호출 1등','Tool calls #1'),t('상황 추론 1등','Situations #1'),
+   t('지시 이행 1등','Instructions #1'),t('코딩 1등','Coding #1')]:null
+  const onLeader=(next:number)=>{
+   part.selectedIndex=next+1
+   focusLeader=true
+   part.dispatchEvent(new Event('change'))
+  }
+  const restoreFocus=focusLeader
+  focusLeader=false
+  const focus=()=>{if(restoreFocus&&valid())host.querySelector<HTMLButtonElement>('[data-leader][aria-pressed=true]')?.focus({preventScroll:true})}
   if(source.value==='local'){
-   void personalRanks(host,scope,hub.packs,lines=>void openBoard([],valid,scope,lines).catch(toast)).catch(e=>host.textContent=String(e))
+   void personalRanks(host,scope,hub.packs,lines=>void openBoard([],valid,scope,lines).catch(toast),challenge?personalSelection:undefined)
+    .then(()=>{
+     if(!leaders||!valid())return
+     host.querySelector('.packControls')!.insertAdjacentHTML('afterend','<div class="rkViews personalLeaders">'+leaderTabs(leaders,index,t)+'</div>')
+     bindLeaders(host,onLeader)
+     focus()
+    }).catch(e=>host.textContent=String(e))
    return
   }
-  if(!packLength(scope.root.hash))return
-  const index=sectionIndex(scope.root.hash,indexes[0])
+  if(!packLength(hash))return
   void rankings(host,async(resource:string)=>{
-   const data=await invoke<any>('community_read',{resource})
-   return resource==='rankings'?scopeRecords(data,scope.root.hash,section?index:-1):data
-  },{t,scope:scope.root.hash,section:section?{index}:undefined,openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)})
+   if(resource!=='rankings')return invoke('community_read',{resource})
+   if(!challenge)return scopeRecords(await invoke('community_read',{resource}),hash,index)
+   snapshot??=await invoke('community_read',{resource})
+   return scopeRecords(snapshot,hash,index)
+  },{t,scope:hash,section:section?{index}:undefined,leaders,onLeader,
+   openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)}).then(focus)
  }
  function change(key=''){
-  current=undefined;reset()
+  current=undefined;snapshot=undefined;reset()
   source.value=packLength(root.value)?'world':'local'
   source.disabled=!packLength(root.value)
-  void sections(root,part,key,draw)
+  void sections(root,part,key||(root.value===CHALLENGE?'code':''),draw)
  }
  source.onchange=()=>{if(current)draw(current)}
  root.onchange=()=>change()

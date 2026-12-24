@@ -43,7 +43,8 @@ export function projectAttempts(attempts:Attempt[],indexes:number[]){
  const positions=new Map(indexes.map((n,i)=>[n,i]))
  return attempts.filter(a=>positions.has(a.idx)).map(a=>({...a,originalIndex:a.idx,idx:positions.get(a.idx)!}))
 }
-export async function personalRanks(host:HTMLElement,scope:Scope,packs:PackInfo[],open:(lines:Line[])=>void){
+export async function personalRanks(host:HTMLElement,scope:Scope,packs:PackInfo[],open:(lines:Line[])=>void,
+ state:{search:string,ids:Set<string>}={search:'',ids:new Set()}){
  const {root,section,indexes}=scope
  const child=section&&packs.find(p=>p.parent===root.hash&&p.section===section)?.hash
  const counts=await invoke<Record<string,{detached?:boolean}>>('project_counts')
@@ -65,8 +66,11 @@ export async function personalRanks(host:HTMLElement,scope:Scope,packs:PackInfo[
  host.classList.add('tbRanks')
  host.innerHTML='<section class="rkContent"><div class="packControls"><span>'+t('개인 순위 · 완주 기록','Personal · Completed runs')+'</span><input type="search" placeholder="'+t('모델 검색','Search models')+'"><button disabled></button></div><div id="rkList"></div></section>'
  const find=host.querySelector('input')!,compare=host.querySelector('button')!,list=host.querySelector<HTMLElement>('#rkList')!
- const picked=new Set<Line>()
+ find.value=state.search
+ const picked=new Set(rows.filter(r=>state.ids.has(r.line.run.id)).map(r=>r.line))
  function draw(){
+  state.search=find.value
+  state.ids=new Set([...picked].map(line=>line.run.id))
   compare.disabled=picked.size<2
   compare.textContent=t('비교하기','Compare')+' ('+picked.size+')'
   let rank=0,prior=-1
