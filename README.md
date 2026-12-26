@@ -58,6 +58,14 @@ Search community results by model or quantization and rank them by accuracy, spe
   <a href="https://yunjingyu.github.io/TruthBenchmark-Results/"><img src="assets/world-benchmark-rankings-4f899667.gif" width="100%" alt="Mistral 5 Nano at 4.88 and 4.38 bpw trading places on accuracy and decode speed"></a>
 </p>
 
+## Truth Challenge 150
+
+We chose tasks with relatively small recommended token budgets to explore **the balance between problem-solving ability and the time users spend waiting for an answer**. We want to see when extra reasoning helps a model solve a difficult problem and when a short line of reasoning is enough.
+
+Each prompt states the recommended token budget and asks the model to finish within **twice that amount**, counting both reasoning and the final answer. The **hard limit is four times the recommendation** to allow room for further reasoning. For example, a question with a 512-token recommendation has a target of 1,024 tokens and a limit of 2,048.
+
+Repeatedly reconsidering a correct solution can keep users waiting. Overthinking can even leave too few tokens to finish the answer. To make this behavior visible, Truth Challenge 150 leaves the split between reasoning and the final answer to the model and its inference engine. When comparing results, look at generated token counts and generation speed alongside accuracy.
+
 ## Install
 
 **[Linux x64 · installation](docs/linux.md)**
