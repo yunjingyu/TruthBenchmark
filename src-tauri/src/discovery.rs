@@ -160,8 +160,16 @@ fn api_profile(model: &str, entry: &Value) -> Value {
         .as_str()
         .unwrap_or("")
         .to_ascii_lowercase();
-    let engine = match owner.as_str() {
+    let reported = first(entry, &["/engine/name", "/engine", "/meta/engine", "/backend"])
+        .unwrap_or("").trim().to_ascii_lowercase();
+    let identify = |name: &str| match name {
         "basalt" => "Basalt",
+        "qalt" => "QALT",
+        "strata" => "Strata",
+        "llama-server" => "llama.cpp",
+        "koboldcpp" => "KoboldCpp",
+        "llama-box" => "llama-box",
+        "basalt ogre" => "Basalt Ogre",
         "ogre" | "basalt-ogre" => "Basalt Ogre",
         "llamacpp" | "llama.cpp" => "llama.cpp",
         "ollama" => "Ollama",
@@ -170,8 +178,9 @@ fn api_profile(model: &str, entry: &Value) -> Value {
         "sglang" => "SGLang",
         _ => "Unknown",
     };
-    p["engine"] = json!(engine);
-    if let Some(v)=first(entry,&["/basalt/version","/engine_version","/meta/engine_version"]){version(&mut p,v)}
+    let engine = identify(&reported);
+    p["engine"] = json!(if engine == "Unknown" { identify(&owner) } else { engine });
+    if let Some(v)=first(entry,&["/basalt/version","/engine_version","/engine/version","/meta/engine_version"]){version(&mut p,v)}
     if let Some(n)=uint(&entry["total_slots"]).filter(|n|*n>0&&*n<=65536){p["slots"]=json!(n)}
     set_kv(&mut p,entry["cache_type_k"].as_str(),entry["cache_type_v"].as_str());
     if let Some(n) = model_context(entry) {

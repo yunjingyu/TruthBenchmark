@@ -274,6 +274,28 @@ export async function rankings(host,read,actions={}){
  const search=t('모델명, 양자화, 기여자 검색','Search model, format or contributor')
  const unique=f=>options([...new Set(records.map(f).filter(Boolean))].sort())
  const filter=(id,title,items)=>'<select id="'+id+'" aria-label="'+title+'">'+option(['',title])+items+'</select>'
+ const equipment=new Map(records.map(r=>{
+  const p=r.header.profile,hw=p.hardware||{}
+  const gpu=hw.gpu||'',os=hw.os||''
+  const vram=gpu.match(/([\d.]+)\s*(MiB|GiB|GB)\b/i)
+  const gb=vram?Math.round(Number(vram[1])/(vram[2].toLowerCase()==='mib'?1024:1)):0
+  const ram=typeof hw.ram==='number'?Math.round(hw.ram/2**30):parseInt(hw.ram,10)
+  const engine=(p.engine||'').replace(/\s+v?\d+\.\d+.*$/i,'')
+  const fields={
+   OS:/windows/i.test(os)?'Windows':/ubuntu|debian|linux|fedora|arch |mint|centos/i.test(os)?'Linux':/macos|darwin/i.test(os)?'macOS':os,
+   Engine:/^basalt$/i.test(engine)?'Basalt':engine,Version:p.version||p.engine?.match(/\d+\.\d+[.\d]*/)?.[0],
+   GPU:gpu.split(/\s*[·•]|\s+\d+(?:\.\d+)?\s*(?:MiB|GiB|GB)\b/i)[0].replace(/^NVIDIA (GeForce )?/i,'').trim(),
+   VRAM:gb?gb+' GB':'',CPU:hw.cpu,RAM:ram?ram+' GB':'',KV:p.kv,Draft:p.draft,Quant:p.quant
+  }
+  return [r,Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,p.capture==='private'||!v||/^(Unknown|—)$/i.test(v)?'':String(v)]))]
+ }))
+ const specs={OS:'OS',Engine:t('엔진','Engine'),Version:t('엔진 버전','Engine version'),GPU:'GPU',VRAM:'VRAM',CPU:'CPU',RAM:'RAM',KV:'KV',Draft:t('초안','Draft'),Quant:t('양자화','Quantization')}
+ if(speed){delete specs.KV;delete specs.Draft}
+ const specKeys=Object.keys(specs)
+ const hardwareFilters=specKeys.map(k=>{
+  const list=[...new Set(records.map(r=>equipment.get(r)[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
+  return filter('filter'+k,t('전체 ','All ')+specs[k],list.map(v=>option([v,specs[k]+' · '+v])).join('')+option(['__missing',t('미기록','Not recorded')]))
+ }).join('')
  const sliders=icon('M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z')
  const down=icon('M5 9l7 7 7-7'),person=icon('M3 21a9 8 0 0 1 18 0ZM12 2a4.5 4.5 0 1 0 .01 0')
  const compareIcon=icon('M3 3h13v13H3zM8 16v5h13V8h-5')
@@ -321,8 +343,7 @@ export async function rankings(host,read,actions={}){
  <div class="rkTools">
  ${filter('filterMode',speed?t('전체 초안 방식','All draft methods'):t('전체 평가 모드','All modes'),unique(r=>mode(r.header)))}
  ${filter('filterSchedule',speed?t('전체 KV 캐시','All KV formats'):t('전체 요청 방식','All schedules'),unique(r=>schedule(r.header.settings)))}
- ${filter('filterGPU',t('전체 GPU','All GPUs'),unique(r=>r.header.profile.hardware?.gpu))}
- ${filter('filterEngine',t('전체 엔진','All engines'),unique(r=>r.header.profile.engine))}
+ ${hardwareFilters}
  ${filter('filterLevel',t('전체 등록 유형','All ranked'),speed?unique(r=>r.source):Object.entries(levels).map(option).join(''))}
  </div>\n <div class="rkBounds"><b>${t('모델 용량','Model size')}</b>
  ${['min','max'].map((k,i)=>'<label><input type="number" step="any" min="0" id="gb'+k+'" placeholder="'+(i?t('최대','Max'):t('최소','Min'))+'" aria-label="'+(i?t('최대 용량 GB','Maximum GB'):t('최소 용량 GB','Minimum GB'))+'"> GB '+(i?t('이하','max'):t('이상','min'))+'</label>').join('')}
@@ -492,9 +513,9 @@ export async function rankings(host,read,actions={}){
    const gb=Number(size(p).toFixed(2))
    if(login&&norm(r.user)!==login)return false
    if(invalid||((min.value||max.value)&&!(gb>=lo&&gb<=hi)))return false
-   const text=norm([model(p),p.name,modelParts(p).family,p.draft,p.engine,p.hardware?.gpu,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
+   const text=norm([model(p),p.name,modelParts(p).family,p.draft,p.engine,p.hardware?.gpu,...Object.values(equipment.get(r)),p.hardware?.os,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
    const compact=searchKey(text)
-   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&match('#filterGPU',p.hardware?.gpu)&&match('#filterEngine',p.engine)
+   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&specKeys.every(key=>match('#filter'+key,equipment.get(r)[key]||'__missing'))
   })
   const upper=selected===root||new Set(rows.map(familyId)).size>1
   groupToggle.hidden=!upper

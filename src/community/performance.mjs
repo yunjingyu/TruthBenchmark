@@ -50,7 +50,7 @@ export async function performanceRanks(host,ko,load){
   units['each'+k.slice(1)]='tok/s'
  }
  const records=rows.map((r,i)=>({...r,...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
-  header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu},engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
+  header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu,cpu:r.cpu,os:r.os,ram:r.ram},kv:r.kv,capture:r.capture,engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
  const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
  const system=r=>r.capture==='private'?[t('시스템 정보 비공개','Private system')]:[r.gpu,r.cpu,r.ram,r.os,r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Driver '+r.driver]
  const inference=r=>{

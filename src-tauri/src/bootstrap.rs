@@ -32,12 +32,16 @@ pub async fn public_setup(app: AppHandle) -> Res<bool> {
     #[cfg(windows)]
     if dir.join("grader/runtime.sha256").is_file() {
         // Existing installations otherwise keep the old runner until a full reinstall.
-        let path = dir.join("grader/isolate.py");
-        let bundled = include_bytes!("../../grader/isolate.py");
-        if std::fs::read(&path).ok().as_deref() != Some(bundled.as_slice()) {
-            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-            std::fs::write(&tmp, bundled).map_err(err)?;
-            std::fs::rename(tmp, path).map_err(err)?;
+        for (name, bundled) in [
+            ("isolate.py", include_bytes!("../../grader/isolate.py").as_slice()),
+            ("wasi_runner.py", include_bytes!("../../grader/wasi_runner.py").as_slice()),
+        ] {
+            let path = dir.join("grader").join(name);
+            if std::fs::read(&path).ok().as_deref() != Some(bundled) {
+                let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+                std::fs::write(&tmp, bundled).map_err(err)?;
+                std::fs::rename(tmp, path).map_err(err)?;
+            }
         }
     }
 #[cfg(target_os="linux")]

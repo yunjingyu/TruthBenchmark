@@ -7,7 +7,31 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-import wasmtime as wasm
+def load_runtime():
+    if sys.platform != "win32":
+        import wasmtime
+        return wasmtime
+
+    # Wasmtime 51 selects a native DLL using the host machine. Under Windows
+    # emulation the DLL must instead match the embedded interpreter's ABI.
+    import platform
+    import sysconfig
+    machine = platform.machine
+    abi = sysconfig.get_platform()
+    if abi == "win-amd64" and machine() not in ("AMD64", "x86_64"):
+        platform.machine = lambda: "AMD64"
+    try:
+        import wasmtime
+        return wasmtime
+    except OSError:
+        dll = Path(__file__).resolve().parent / "wasmtime/win32-x86_64/_wasmtime.dll"
+        print("wasi-dll-load" if dll.is_file() else "wasi-dll-missing", file=sys.stderr)
+        raise
+    finally:
+        platform.machine = machine
+
+
+wasm = load_runtime()
 
 ROOT = Path(__file__).resolve().parent / "wasi"
 OUTPUT_LIMIT = 8 * 1024**2

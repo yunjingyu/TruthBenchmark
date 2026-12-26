@@ -25,7 +25,12 @@ def diagnostic(phase, reason, code, tail):
     names = ("ModuleNotFoundError", "ImportError", "FileNotFoundError", "PermissionError",
              "MemoryError", "OSError", "RuntimeError", "UnicodeError", "WasmtimeError",
              "DLL load failed", "panicked", "allocation failed", "WinError 126", "WinError 193")
-    tags = ",".join(n for n in names if n.encode() in tail) or "unknown"
+    if b"wasi-dll-missing" in tail:
+        tags = "wasi-dll-missing"
+    elif b"wasi-dll-load" in tail:
+        tags = "wasi-dll-load"
+    else:
+        tags = ",".join(n for n in names if n.encode() in tail) or "unknown"
     status = f"0x{code & 0xffffffff:08X}" if code is not None else "running"
     message = f"WASI {phase}: {reason}, exit={status}, cause={tags}"
     log = Path(__file__).with_name("wasi-diagnostic.log")
