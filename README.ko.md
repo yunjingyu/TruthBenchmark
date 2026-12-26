@@ -33,6 +33,10 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.5.17
+
+Truth 200과 Truth Challenge 150에서 처음 랭킹을 등록할 때 최종 답변 공개가 기본 선택됩니다. 등록 전에 해제할 수 있습니다. 기존 공개 범위는 유지하며 추론 원문과 GPQA 답변은 제외합니다.
+
 ## 1.5.16
 
 LiveCodeBench 채점기가 Python 기본 pow()를 덮어써 정상적인 세 인자 호출을 실행 오류로 판정하던 문제를 수정했습니다. [#5](https://github.com/yunjingyu/TruthBenchmark/issues/5) 제보에 감사드립니다.
@@ -40,12 +44,6 @@ LiveCodeBench 채점기가 Python 기본 pow()를 덮어써 정상적인 세 인
 ## 1.5.15
 
 Truth Performance에서 사용자 설정으로 측정한 공식 항목도 랭킹에 등록할 수 있습니다. 추론 강도, 생각 모드, 온도, Top-P, Top-K, Min-P, 최대 토큰, 시드로 필터링하고 설정별 결과를 비교하세요.
-
-## 1.5.14
-
-Windows에서 호스트 CPU와 내장 Python의 아키텍처가 다를 때 코딩 채점기가 잘못된 DLL을 찾는 문제를 수정했습니다. 기존 설치에도 적용됩니다.
-
-OS, 엔진 버전, GPU, VRAM 등으로 랭킹을 좁힐 수 있습니다. Truth Performance에서 온도·샘플링·추론 강도를 변경하면 개인 기록용 설정이 자동 적용됩니다.
 
 [이전 버전 패치 노트](https://github.com/yunjingyu/TruthBenchmark/releases)
 

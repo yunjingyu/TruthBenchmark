@@ -28,6 +28,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.17
+
+Final answer sharing is now preselected for new Truth 200 and Truth Challenge 150 ranking submissions. You can opt out before publishing. Existing preferences and submissions are unchanged. Reasoning traces and GPQA answers remain excluded.
+
 ## 1.5.16
 
 Fixed a LiveCodeBench grader error that rejected valid three-argument calls to Python’s built-in pow(). Thanks to @DFveloper for reporting [#5](https://github.com/yunjingyu/TruthBenchmark/issues/5).
@@ -35,12 +39,6 @@ Fixed a LiveCodeBench grader error that rejected valid three-argument calls to P
 ## 1.5.15
 
 Publish official Truth Performance tasks measured with custom settings. Filter and compare by requested reasoning effort, thinking mode, temperature, Top-P, Top-K, Min-P, token limit and seed.
-
-## 1.5.14
-
-Fixed a Windows coding grader startup failure when the host architecture differs from the embedded Python runtime. Existing installations receive the updated runner.
-
-Filter rankings by OS, engine version, GPU, VRAM and other system settings. Changing temperature, sampling or reasoning effort in Truth Performance automatically enables custom settings for personal runs.
 
 [Older release notes](https://github.com/yunjingyu/TruthBenchmark/releases)
 

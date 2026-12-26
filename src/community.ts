@@ -18,7 +18,7 @@ const pref='truth:community:1', job='truth:send:', receipt='truth:submitted:'
 type Profile={model:string,server:string,public:Record<string,any>}
 type Preferences={privateSystem?:boolean,challenge?:boolean,automatic?:boolean,enabled:boolean,user:string,answers:boolean,profiles:Profile[]}
 const read=(key:string)=>JSON.parse(localStorage.getItem(key)||'null')
-const prefs=():Preferences=>read(pref)??{enabled:false,user:'',answers:false,automatic:true,profiles:[]}
+const prefs=():Preferences=>({answers:true,...(read(pref)??{enabled:false,user:'',automatic:true,profiles:[]})})
 export const privateSystem=()=>prefs().privateSystem===true
 const keys=(pre:string)=>Object.keys(localStorage).filter(x=>x.startsWith(pre))
 const gh=(action:string,payload:any={})=>invoke<any>('community_github',{action,payload})
@@ -363,11 +363,12 @@ async function publishSaved(r:Run,j:SavedReport){
 export async function connectedAccount():Promise<string>{
  try{return (await gh('account'))||''}catch{return ''}
 }
-export function confirmWorldRun(r:Run,next?:()=>void,include=false){
+export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
  const receiptAtOpen=submitted(r.id)
+ const include=shareAnswers??(!receiptAtOpen&&prefs().answers)
  const manage=receiptAtOpen&&!include
  const action=manage?(receiptAtOpen.closed?t('월드 랭킹에 다시 공개할까요?','Republish this result?'):t('월드 랭킹에서 내릴까요?','Withdraw from world rankings?')):
-  include?t('최종 답변도 공개할까요?','Publish final answers too?'):t('월드 랭킹에 등록할까요?','Publish to world rankings?')
+  receiptAtOpen&&include?t('최종 답변도 공개할까요?','Publish final answers too?'):t('월드 랭킹에 등록할까요?','Publish to world rankings?')
  dialog(action,'<section class="padded stack worldJoin cm" id="worldRun"><strong id="runIdentity"></strong><small id="runAccount"></small><p id="runNotice"></p><div id="worldStatus" role="status"></div><div class="row end"><button id="worldClose">'+t('취소','Cancel')+'</button><button class="primary" disabled id="worldConfirm">'+t('확인','Confirm')+'</button></div></section>','small')
  const root=$('#worldRun'),d=modal(),status=$('#worldStatus'),identity=$('#runIdentity'),notice=$('#runNotice')
  const yes=$<HTMLButtonElement>('#worldConfirm'),no=$<HTMLButtonElement>('#worldClose'),close=$<HTMLButtonElement>('#closeModal')
@@ -375,11 +376,20 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
  const done=()=>{if(live()){d.close();next?.()}}
  no.onclick=close.onclick=done
  d.oncancel=e=>{e.preventDefault();if(!close.disabled)done()}
+ if(!receiptAtOpen){
+  const label=document.createElement('label'),toggle=document.createElement('input')
+  label.className='check'
+  toggle.type='checkbox'
+  toggle.checked=include
+  toggle.onchange=()=>confirmWorldRun(r,next,toggle.checked)
+  label.append(toggle,t('최종 답변 공개 · 추론 및 GPQA 답변 제외','Publish final answers · excludes reasoning and GPQA'))
+  notice.before(label)
+ }
  no.focus()
  identity.textContent=packName(r.pack)+' · '+(savedModel(r)||r.label)
  const withdraw=manage&&!receiptAtOpen.closed
  notice.textContent=manage?(withdraw?t('이 기록만 순위에서 내립니다. 로컬 기록과 공개 Gist는 남습니다.','Withdraw only this submission. Local records and the public Gist remain.'):t('기존 공개 내용을 그대로 복원합니다.','Restore the original submission.')):
-  include?t('공개한 최종 답변은 GitHub 이력에 남습니다. 추론과 GPQA 답변은 제외합니다.','Final answers persist in GitHub history. Reasoning and GPQA answers are excluded.'):
+  include?t('최종 답변도 GitHub에 공개되며 변경 이력에 남습니다. 추론과 GPQA 답변은 제외합니다.','Final answers persist in GitHub history. Reasoning and GPQA answers are excluded.'):
   t('모델명, 실행 설정, 문항별 측정값과 답변 해시를 GitHub에 공개합니다. 답변과 추론 원문은 비공개입니다.','GitHub will show the model, settings, metrics and answer hashes. Answers and reasoning stay private.')
  let ref:RankingRef|null=null,prepared:SavedReport|undefined,login=''
  const fail=(e:unknown)=>{if(live())status.textContent=String(e).replace(/^Error: /,'')}
@@ -423,6 +433,8 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
  yes.onclick=async()=>{
   if(yes.disabled||!live())return
   if(!login){void prepare(true);return}
+  const toggle=root.querySelector<HTMLInputElement>('input[type=checkbox]')
+  if(toggle)toggle.disabled=true
   yes.disabled=no.disabled=close.disabled=true
   status.textContent=withdraw?t('내리는 중…','Withdrawing…'):t('등록 중…','Publishing…')
   try{
@@ -431,7 +443,7 @@ export function confirmWorldRun(r:Run,next?:()=>void,include=false){
    else throw Error('Missing submission')
    toast(withdraw?t('내리기 완료 · 다음 집계에 반영됩니다.','Withdrawn. Rankings will refresh shortly.'):t('등록 완료 · 다음 집계에 반영됩니다.','Submitted. Rankings will refresh shortly.'))
    done()
-  }catch(e){fail(e);yes.disabled=no.disabled=close.disabled=false}
+  }catch(e){fail(e);if(toggle)toggle.disabled=false;yes.disabled=no.disabled=close.disabled=false}
  }
  void prepare()
 }
@@ -538,6 +550,7 @@ export function joinWorld(run?:Run,next?:()=>void){
  <small>${cliNote()}</small><strong id="worldStatus" role="status"></strong>
  <div id="worldReady" class="stack" hidden>
  <label class="check"><input type="checkbox" id="worldAuto" checked>${t('다음 Truth 200 전체 벤치부터 자동 등록','Automatically submit full Truth 200 runs')}</label>
+ <label class="check"><input type="checkbox" id="worldAnswers" ${prefs().answers?'checked':''}>${t('최종 답변과 재생 시점 공개 · 추론 및 GPQA 답변 제외','Publish final answers and replay points · excludes reasoning and GPQA')}</label>
  <small>${scopeNote()}</small>
  <button id="worldLink">${t('월드 랭킹 연동 켜기','Enable world rankings')}</button>
  </div><button id="worldClose">${next?t('랭킹 보기','View rankings'):t('닫기','Close')}</button></section>`,'small')
@@ -550,7 +563,7 @@ export function joinWorld(run?:Run,next?:()=>void){
  async function apply(){
   if(!root.isConnected||!user||!$<HTMLInputElement>('#worldAuto').checked)return
   const p=prefs()
-  await savePreferences({...p,enabled:true,user,automatic:true,answers:false})
+  await savePreferences({...p,enabled:true,user,automatic:true,answers:$<HTMLInputElement>('#worldAnswers').checked})
   toast(t('다음 Truth 200 전체 벤치부터 자동 등록합니다.','Automatic submission is on for new full runs.'))
  }
  $('#worldAuto').onchange=()=>{$<HTMLButtonElement>('#worldLink').disabled=!$<HTMLInputElement>('#worldAuto').checked}
@@ -594,15 +607,19 @@ export function communitySettings(records:Run[]){
  '<div id="cs-msg" role="status"></div><div class="flow"><button id="cs-retry">'+t('재전송','Retry')+'</button><button class="primary" id="cs-save">'+t('설정 저장','Save settings')+'</button></div>'+
  '<details id="savedSharing"><summary>'+t('기존 기록 공개 · 답변 추가','Saved runs and answer sharing')+'</summary><section class="stack">'+
  '<select id="savedChoice" aria-label="'+t('실행 기록','Run')+'"></select>'+
- '<label class="check"><input type="checkbox" id="savedAnswers">'+t('최종 답변도 공개 · 과학 추론 제외','Include final answers · excludes GPQA')+'</label>'+
+ '<label class="check"><input type="checkbox" id="savedAnswers" '+(p.answers?'checked':'')+'>'+t('최종 답변도 공개 · 과학 추론 제외','Include final answers · excludes GPQA')+'</label>'+
  '<button id="savedPublish" disabled>'+t('공개하기','Publish')+'</button></section></details>'+
  '<details><summary>'+t('등록 기록','Submissions')+'</summary>'+[...receiptRows,...keys(job).map(k=>{const j=read(k);return esc(j.header.profile.name+' · '+(j.msg||(j.finished?'Queued':'In progress')))})].join('<br>')+'</details></section>')
  const input=(k:string)=>$<HTMLInputElement>('#cs-'+k),msg=(s:unknown)=>input('msg').textContent=String(s)
- const choice=$<HTMLSelectElement>('#savedChoice'),answers=input('savedAnswers'),post=$<HTMLButtonElement>('#savedPublish')
+ const choice=$<HTMLSelectElement>('#savedChoice'),answers=$<HTMLInputElement>('#savedAnswers'),post=$<HTMLButtonElement>('#savedPublish')
  const saved=records.filter(r=>!!packLength(r.pack)&&!r.archive&&!r.imported&&r.settings)
  choice.add(new Option(t('실행 기록 선택','Choose a run'),''))
  for(const [i,r] of saved.entries())choice.add(new Option(packName(r.pack)+' · '+r.label+' · '+new Date(r.created).toLocaleString(),String(i)))
- choice.onchange=()=>{answers.checked=false;post.disabled=!choice.value}
+ choice.onchange=()=>{
+  const r=choice.value?saved[Number(choice.value)]:undefined
+  answers.checked=!!r&&!submitted(r.id)&&input('answer').checked
+  post.disabled=!r
+ }
  post.onclick=()=>{if(choice.value)confirmWorldRun(saved[Number(choice.value)],undefined,answers.checked)}
  const enabled=input('enabled')
  enabled.onchange=()=>{input('sharing').hidden=!enabled.checked}
@@ -671,7 +688,7 @@ export function communitySettings(records:Run[]){
  input('save').onclick=async()=>{
  try{
  p.privateSystem=input('private-system').checked
- p.enabled=enabled.checked;p.challenge=p.enabled&&input('challenge').checked;p.answers=p.enabled&&input('answer').checked;p.automatic=input('auto').checked
+ p.enabled=enabled.checked;p.challenge=p.enabled&&input('challenge').checked;p.answers=input('answer').checked;p.automatic=input('auto').checked
  if(p.enabled&&!p.user)await connect()
  if(!enabled.isConnected||!modal().open)return
  if(p.enabled&&!p.automatic&&!p.profiles.length)throw Error(t('자동 감지를 켜거나 공개 프로필을 등록하세요.','Enable detection or add a public profile.'))
