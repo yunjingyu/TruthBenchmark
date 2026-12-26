@@ -28,6 +28,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.5.18
+
+See the three latest patch notes in your app language at startup. Once dismissed, they reappear only when the notes change. Truth Performance keeps settings open when selecting a model and lets you save them without starting a run. Help, Rankings, Settings and language controls are now available on its home screen. New projects and rankings default to Truth Challenge 150.
+
 ## 1.5.17
 
 Final answer sharing is now preselected for new Truth 200 and Truth Challenge 150 ranking submissions. You can opt out before publishing. Existing preferences and submissions are unchanged. Reasoning traces and GPQA answers remain excluded.
@@ -35,10 +39,6 @@ Final answer sharing is now preselected for new Truth 200 and Truth Challenge 15
 ## 1.5.16
 
 Fixed a LiveCodeBench grader error that rejected valid three-argument calls to Python’s built-in pow(). Thanks to @DFveloper for reporting [#5](https://github.com/yunjingyu/TruthBenchmark/issues/5).
-
-## 1.5.15
-
-Publish official Truth Performance tasks measured with custom settings. Filter and compare by requested reasoning effort, thinking mode, temperature, Top-P, Top-K, Min-P, token limit and seed.
 
 [Older release notes](https://github.com/yunjingyu/TruthBenchmark/releases)
 

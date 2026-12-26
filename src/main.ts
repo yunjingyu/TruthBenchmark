@@ -1,10 +1,10 @@
 import {subset,projectAttempts,type Scope} from './packScope'
 import type {Line} from './domain'
 import {guide} from './guide'
-import {setPerformanceRanking,openPerformance,perfBusy} from './performance'
+import {setPerformanceActions,openPerformance,perfBusy} from './performance'
 import {scheduleLabel,rankingIdentity,displayModelName,inferenceFields,environmentFields} from './community/rank.mjs'
 import './style.css'
-import {offerOnRanking,startCommunity,communityRanks,publicAttempts,useRankingSettings,type PublishedResult} from './community'
+import {offerOnRanking,startCommunity,communityRanks,communitySettings,publicAttempts,useRankingSettings,type PublishedResult} from './community'
 import {prepareLibrary} from './bootstrap'
 import {Hub} from './hub'
 import {startUpdates} from './updates'
@@ -175,7 +175,11 @@ async function init(){
  hub=new Hub(pack,()=>records,openRecords,()=>perfBusy()||board.running||!!exportJob||session.starting||session.jobs.length>0)
  session=new Session(board,mount)
  hub.onPerf=()=>{if(!exportJob)openPerformance(session,true)}
- setPerformanceRanking(()=>communityRanks(hub,openRankingBoard,undefined,true))
+ setPerformanceActions({
+  world:()=>communityRanks(hub,openRankingBoard,undefined,true),
+  settings:()=>communitySettings(hub.runs()),
+  language:()=>{language(!ko);if($('#rows'))hub.show();else mount()}
+ })
  hub.onRanks=()=>{
   const open=()=>communityRanks(hub,openRankingBoard)
   if(hub.packs.some(x=>x.hash===hub.rootHash&&(x.kind==='truth200'||x.name==='Truth Challenge 150'))&&!hub.sectionKey)void offerOnRanking(open)

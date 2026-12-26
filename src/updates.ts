@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import type {Hub} from './hub'
-import {$,icon,modal,t} from './ui'
+import {$,icon,modal,t,ko,esc,dialog} from './ui'
 
 type Release={version:string;bytes:number}
 type Result={version:string;ok:boolean;message:string}
@@ -172,12 +172,71 @@ async function initialize(){
   if(enabled)delay(1800)
  }
 }
+type Patch={version:string,body:string}
+type PatchList={ko:Patch[],en:Patch[]}
+const patchCache='truth:patch-notes:v1',patchSeen=patchCache+':seen'
+let patches:PatchList|undefined,patchPending=false
+
+function parseNotes(markdown:string){
+ const list:Patch[]=[]
+ for(const section of markdown.replace(/\r/g,'').split(/^##[ \t]+/m).slice(1)){
+  const [heading,...lines]=section.split('\n')
+  const version=/^v?(\d+\.\d+\.\d+)$/.exec(heading.trim())?.[1]
+  if(!version)continue
+  const body=lines.join('\n').split(/^\[[^\]]+\]\(https:\/\/github\.com\/yunjingyu\/TruthBenchmark\/releases\/?\)\s*$/m)[0]
+   .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/(\*\*|\x60)/g,'').trim()
+  if(!body)throw Error('Empty patch note')
+  list.push({version,body})
+  if(list.length===3)break
+ }
+ if(!list.length)throw Error('No patch notes')
+ return list
+}
+
+async function loadPatches(){
+ try{
+  const [ko,en]=await Promise.all(['patch_ko','patch_en'].map(async resource=>
+   parseNotes(await invoke<string>('community_read',{resource}))))
+  if(ko.length!==en.length||ko.some((note,i)=>note.version!==en[i].version))throw Error('Unmatched patch notes')
+  patches={ko,en}
+  localStorage.setItem(patchCache,JSON.stringify(patches))
+ }catch{
+  if(!patches){
+   try{
+    const saved=JSON.parse(localStorage.getItem(patchCache)||'null')
+    if([saved?.ko,saved?.en].every(a=>Array.isArray(a)&&a.length>0&&a.length<=3&&
+      a.every(n=>typeof n?.version==='string'&&typeof n.body==='string')))patches=saved
+   }catch{ /* No usable offline copy. */ }
+  }
+ }
+ if(!patches)return
+ patchPending=localStorage.getItem(patchSeen)!==JSON.stringify(patches)
+ showPatches()
+}
+function showPatches(){
+ if(!patchPending||!patches||!hub?.updateIdle||!$('#rows')||$('.pf')||modal().open||modal().inert)return
+ const snapshot=JSON.stringify(patches)
+ const notes=ko?patches.ko:patches.en
+ patchPending=false
+ dialog(t('최신 패치 노트','Latest patch notes'),'<section class="padded stack">'+
+  notes.map((n,i)=>'<section class="box"><strong class="'+(i?'':'accent')+'">v'+esc(n.version)+'</strong>'+
+   '<p style="white-space:pre-line;line-height:1.6;overflow-wrap:anywhere;margin:8px 0 0">'+esc(n.body)+'</p></section>').join('')+
+  '<div class="row end"><button class="primary" id="patchDone">'+t('확인','Got it')+'</button></div></section>')
+ $('#patchDone').onclick=()=>modal().close()
+ modal().addEventListener('close',()=>persist(patchSeen,snapshot),{once:true})
+}
+
 export function startUpdates(owner:Hub){
  hub=owner
+ if($('#rows')){
+  modal().addEventListener('close',()=>{if(patchPending)window.setTimeout(showPatches,0)})
+  void loadPatches()
+ }
  refreshUpdates()
 }
 export function refreshUpdates(){
  if(!hub||!$('#rows'))return
+ if(patchPending)queueMicrotask(showPatches)
  if(!loaded){void initialize();paint();return}
  paint()
  if(auto)delay(1500)

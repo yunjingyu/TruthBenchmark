@@ -26,6 +26,9 @@
 .pfmetric{font-size:.93em;font-weight:600}.pf .pffoot{gap:.7em}.pf .pffoot small{white-space:nowrap}
 
 .pf.pfhome{font:inherit;color:inherit;background:#101317}
+.pfhome .hubHeader{height:auto;min-height:70px;flex-wrap:wrap;gap:6px 12px;padding-block:8px}
+.pfhome .hubHeader .tools,.pfhome .heading,.pfhome .heading>.row{flex-wrap:wrap}
+.pfhome .heading{gap:12px}
 .pfhome .mini{color:var(--mint)}
 .pfhome .projectTitle>div:last-child{min-width:0;overflow-wrap:anywhere}
 .pfhome .projectOpen{white-space:normal}
@@ -45,4 +48,4 @@
 .pfManage .check{display:flex;flex-direction:row;align-items:center}
 .pfManage #pfEntries button{white-space:normal;height:auto;padding:10px}
 .pfManage [hidden]{display:none!important}
-@media(max-width:940px){.pfhome .hubGrid{grid-template-columns:minmax(160px,1fr) 88px 120px 224px;gap:10px}.pfhome .hubGrid>:nth-child(4){display:none}.pfhome .heading{flex-wrap:wrap}}
+@media(max-width:940px){.pfhome .hubGrid{grid-template-columns:minmax(160px,1fr) 88px 120px 224px;gap:10px}.pfhome .hubGrid>:nth-child(4){display:none}}

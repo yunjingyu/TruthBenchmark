@@ -44,7 +44,7 @@ export class Hub {
   let scope:Scope|undefined
   const update=(key='')=>{apply.disabled=true;void sections(root,part,key,s=>{scope=s;apply.disabled=false})}
   root.onchange=()=>update()
-  update(this.sectionKey)
+  update(this.selection?.section)
   apply.onclick=async()=>{
    if(!scope)return
    try{
@@ -163,7 +163,7 @@ export class Hub {
     void sections(choice,$<HTMLSelectElement>('#sectionChoice'),key,v=>{scope=v})
    }
    choice.onchange=()=>change()
-   change(this.sectionKey)
+   change(this.selection?.section)
   }
   if(!p)form.onchange=()=>{$('#threshold').hidden=chosen()!==2}
   form.onsubmit=async e=>{
@@ -184,7 +184,7 @@ export class Hub {
    }catch(err){error.textContent=String(err)}finally{submit.disabled=false;this.edits--}
   }
  }
- packOptions(){return packOptions(this.packs,this.selection?.root.hash??'')}
+ packOptions(){return packOptions(this.packs,this.selection?.root.hash)}
  show(){
   this.current=undefined;language(ko)
   $('#app').innerHTML=`<header class="hubHeader">${workspaceTabs(false)}<div class="tools"><button class="bare" id="hubGuide">${icon('BookOpen',16)}${t('도움말','Help')}</button><button class="bare" id="hubRanks">${icon('ChartNoAxesCombined',16)}${t('랭킹','Rankings')}</button><button id="hubSettings" class="bare">${icon('Settings2',16)}${t('설정','Settings')}</button><button class="bare" id="hubLang">${icon('Globe2',16)}${ko?'EN':'한국어'}</button></div></header>

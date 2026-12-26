@@ -8,13 +8,13 @@ export function sectionName(key:string){
  const map=ko?labels:en
  return Object.hasOwn(map,key)?map[key]:key
 }
-export function packOptions(packs:PackInfo[],hash:string){
+export function packOptions(packs:PackInfo[],hash?:string){
  const main=packs.find(x=>x.kind==='truth200'&&!x.parent)
  const challenge=packs.find(x=>!x.parent&&x.name==='Truth Challenge 150'&&x.count===150)
- const roots=[main,challenge].filter((p):p is PackInfo=>!!p)
+ const roots=[challenge,main].filter((p):p is PackInfo=>!!p)
  if(hash&&packs.some(x=>x.hash===hash&&(x.name===challenge?.name||x.name==='Truth Challenge 200'||x.name==='Truth Challenge 160'))&&challenge)hash=challenge.hash
- const prompt=hash?'':'<option value="" disabled selected>'+t('문제집 선택','Choose a pack')+'</option>'
- return prompt+roots.map(x=>opt(x.hash,x.name,x.hash===hash)).join('')
+ if(!hash)hash=roots[0]?.hash
+ return roots.map(x=>opt(x.hash,x.name,x.hash===hash)).join('')
 }
 export type Scope={root:Pack,section:string,indexes:number[]}
 export async function sections(pack:HTMLSelectElement,part:HTMLSelectElement,selected:string,apply:(s:Scope)=>void){

@@ -248,7 +248,11 @@ pub async fn community_github(action: String, payload: Value) -> R {
 }
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn community_read(resource: String) -> R {
-    let url = if resource == "performance_base" {
+    let patch = matches!(resource.as_str(), "patch_ko" | "patch_en");
+    let url = if patch {
+        let file = if resource == "patch_ko" { "README.ko.md" } else { "README.md" };
+        format!("https://raw.githubusercontent.com/yunjingyu/TruthBenchmark/main/{file}")
+    } else if resource == "performance_base" {
         "https://raw.githubusercontent.com/yunjingyu/TruthBenchmark-Results/main/site/performance.json".to_string()
     } else if resource == "rankings" {
         "https://yunjingyu.github.io/TruthBenchmark-Results/index.json".to_string()
@@ -263,7 +267,7 @@ pub async fn community_read(resource: String) -> R {
     };
     let mut r = reqwest::Client::builder()
         .user_agent("TruthBenchmark")
-        .timeout(std::time::Duration::from_secs(35))
+        .timeout(std::time::Duration::from_secs(if patch { 8 } else { 35 }))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Client")?
@@ -275,11 +279,15 @@ pub async fn community_read(resource: String) -> R {
         return Err(format!("GitHub HTTP {}", r.status()));
     }
     let mut bytes = Vec::new();
+    let limit = if patch { 512_000 } else { 16_000_000 };
     while let Some(b) = r.chunk().await.map_err(|_| "Read failed")? {
-        if bytes.len() + b.len() > 16_000_000 {
+        if bytes.len() + b.len() > limit {
             return Err("Data too large".into());
         }
         bytes.extend_from_slice(&b)
+    }
+    if patch {
+        return String::from_utf8(bytes).map(Value::String).map_err(|_| "Invalid text".into());
     }
     serde_json::from_slice(&bytes).map_err(|_| "Invalid JSON".into())
 }

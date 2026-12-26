@@ -190,7 +190,7 @@ export function useRankingSettings(r:PublishedResult['record']){
  toast(t('다음 동일 문제집 새 실행에 적용 · 서버와 모델을 선택하세요.','Applied to the next run of the same pack. Choose your server and model.'))
 }
 export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],valid:()=>boolean,scope:Scope,lines?:Line[])=>Promise<void>,previous?:HTMLElement,performanceFirst=false){
- dialog(t('커뮤니티 랭킹','Community rankings'),`<div id="packRankWrap"><div class="packControls"><label>${t('대분류','Pack')} <select id="rankRoot">${packOptions(hub.packs,hub.rootHash)}</select></label><label>${t('중분류','Section')} <select id="rankPart"></select></label><select id="rankSource" aria-label="${t('랭킹 범위','Ranking scope')}"><option value="world">${t('월드 랭킹','World')}</option><option value="local">${t('개인 순위','Personal')}</option></select></div><div id="communityRanks" class="padded"></div></div>`,'rankDialog')
+ dialog(t('커뮤니티 랭킹','Community rankings'),`<div id="packRankWrap"><div class="packControls"><label>${t('대분류','Pack')} <select id="rankRoot">${packOptions(hub.packs,hub.selection?.root.hash)}</select></label><label>${t('중분류','Section')} <select id="rankPart"></select></label><select id="rankSource" aria-label="${t('랭킹 범위','Ranking scope')}"><option value="world">${t('월드 랭킹','World')}</option><option value="local">${t('개인 순위','Personal')}</option></select></div><div id="communityRanks" class="padded"></div></div>`,'rankDialog')
  const head=$('.rankDialog .dialogHead h2')
  head.insertAdjacentHTML('beforebegin','<div class="rkBrand"><i class="mark"><b></b><b></b><b></b></i>Truth Benchmark</div>')
  head.insertAdjacentHTML('afterend','<button class="workspaceSwitch" id="rankSwitch">Truth Performance</button>')
@@ -258,15 +258,15 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
   },{t,scope:hash,section:section?{index}:undefined,leaders,onLeader,
    openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)}).then(focus)
  }
- function change(key=''){
+ function change(key?:string){
   current=undefined;snapshot=undefined;reset()
   source.value=packLength(root.value)?'world':'local'
   source.disabled=!packLength(root.value)
-  void sections(root,part,key||(root.value===CHALLENGE?'code':''),draw)
+  void sections(root,part,key??(root.value===CHALLENGE?'code':''),draw)
  }
  source.onchange=()=>{if(current)draw(current)}
  root.onchange=()=>change()
- change(root.value===hub.rootHash?hub.sectionKey:'')
+ change(hub.selection?.section)
 }
 const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-'+k+'" maxlength="160" value="'+esc(v)+'"></label>'
 const blockSelect=(id:string)=>'<label>'+t('주 가중치','Main weights')+'<select id="cs-'+id+'"><option value="">—</option><option value="MoE">MoE experts</option><option value="Dense">Dense FFN</option></select></label>'

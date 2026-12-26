@@ -2,10 +2,16 @@ import {modal,t} from './ui'
 import './guide.css'
 
 const seen='truth-hub-guide-seen'
-export function guide(automatic=false){
- const d=modal(), hub=document.querySelector<HTMLElement>('main.hub')
+export function guide(automatic=false,performance=false){
+ const d=modal(), hub=document.querySelector<HTMLElement>(performance?'.pfhome main.hub':'#app main.hub')
  if(!hub||d.open||automatic&&localStorage.getItem(seen))return
- const tips=[
+ const tips=performance?[
+  ['pfPublished',t('내 공개 기록','My public results'),t('랭킹에 등록한 측정 결과를 관리해요.','Manage measurements shared in the rankings.')],
+  ['pfOptions',t('측정 설정','Measurement settings'),t('측정 항목과 추론 설정을 미리 저장해요.','Save tasks and reasoning settings for your next run.')],
+  ['pfOpenPicks',t('결과 비교','Compare results'),t('목록에서 두 개 이상의 기록을 선택해요.','Select at least two runs from the list.')],
+  ['pfNew',t('새 측정','New run'),t('서버와 모델을 선택하고 측정을 시작해요.','Choose a server and model to start measuring.')],
+  ['pfWorld',t('성능 랭킹 보기','Explore performance rankings'),'']
+ ]:[
   ['hubPerf','Truth Performance',t('디코드와 프리필 속도를 측정해요.','Measure decode and prefill speeds.')],
   ['hubTokens',t('토큰 비교','Compare tokens'),t('프로젝트별 토큰 사용량을 비교해요.','Compare token use across projects.')],
   ['importPack',t('문제집 선택','Choose pack'),t('문제집과 평가할 섹션을 선택해요.','Choose a pack and section.')],
@@ -18,8 +24,8 @@ export function guide(automatic=false){
  d.setAttribute('aria-labelledby','guideTitle')
  d.innerHTML=`<svg aria-hidden="true" width="100%" height="100%"></svg>
   ${tips.map(([id,name,desc])=>`<div class="guideNote" data-guide="${id}"><b>${name}</b>${desc}</div>`).join('')}
-  <div class="guideIntro"><h2 id="guideTitle">${t('Truth Benchmark 사용법','Getting started with Truth Benchmark')}</h2>
-   <p>${t('새 프로젝트에서 벤치를 시작하거나 목록에서 이전 결과를 열어보세요.','Start a new project or open a saved result from the list.')}</p>
+  <div class="guideIntro"><h2 id="guideTitle">${performance?t('Truth Performance 사용법','Getting started with Truth Performance'):t('Truth Benchmark 사용법','Getting started with Truth Benchmark')}</h2>
+   <p>${performance?t('새 측정에서 속도를 측정하거나 목록에서 이전 결과를 열어보세요.','Measure performance in a new run or open a previous result.'):t('새 프로젝트에서 벤치를 시작하거나 목록에서 이전 결과를 열어보세요.','Start a new project or open a saved result from the list.')}</p>
    <button class="primary" id="guideDone" autofocus>${t('확인','Got it')}</button>
    <small>${t('상단 도움말에서 다시 볼 수 있어요.','Open Help to see this guide again.')}</small></div>`
  const draw=()=>{
@@ -50,7 +56,7 @@ export function guide(automatic=false){
   d.className=''
   d.replaceChildren()
   hub.scrollTop=scroll
-  localStorage.setItem(seen,'1')
+  if(!performance)localStorage.setItem(seen,'1')
  }
  d.addEventListener('close',done,{once:true})
  d.oncancel=null
