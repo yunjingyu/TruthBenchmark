@@ -36,7 +36,7 @@ export async function performanceRanks(host,ko,load){
   <p>${esc([...system(r),inference(r)].filter(Boolean).join('　·　'))}</p>
   <section class="speedStats">${['avg','peak','ttft','tokens'].map(j=>'<div>'+names[j]+'<b>'+value(j)+' <small>'+(j==='tokens'?'':unit(j))+'</small></b>'+(j==='avg'?'<i><b style="width:'+Math.min(100,100*r.avg/Math.max(r.avg,r.peak||0,1))+'%"></b></i>':'')+'</div>').join('')}</section>
   ${r.chat==null?'':`<section><h3>Real Chat　#001　<span>Navier–Stokes Equations</span></h3>
-  <div class="speedChat"><b>${value('chat')} tok/s</b><span>${chat?esc('T '+chat[0]+' · Top-P '+chat[1]+' · Top-K '+chat[3]):''}</span><strong>${names.tokens}　${n(r.chatTokens,0)}</strong></div>${lengthGauge(r.chars,false,ko)}</section>`}
+  <div class="speedChat"><b>${value('chat')} tok/s</b><span>${chat?esc('T '+chat[0]+' · Top-P '+chat[1]+(chat[3]!=null?' · Top-K '+chat[3]:'')):''}</span><strong>${names.tokens}　${n(r.chatTokens,0)}</strong></div>${lengthGauge(r.chars,false,ko)}</section>`}
   <div class="speedGroups">${group(t('작업별 디코드','Decode'),decode)+group(t('장문 프리필','Long prefill'),pp)+group(t('동시 요청','Concurrency'),cc.filter(j=>j!=='c16'||j in r))}</div>
   <section class="speedFoot">${esc(r.draft)} ${t('초안 수락률','Draft acceptance')}　${decode.map(j=>label(j)+' <b>'+n(r.acceptance?.[j],2)+(Number.isFinite(r.acceptance?.[j])?'%':'')+'</b>').join('　')}</section></div>`
  }
@@ -49,23 +49,37 @@ export async function performanceRanks(host,ko,load){
   cols['each'+k.slice(1)]=t('요청당 ','Per request ')+'×'+k.slice(1)
   units['each'+k.slice(1)]='tok/s'
  }
- const records=rows.map((r,i)=>({...r,...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
+ const conditions=r=>{
+  const a=r.sampling?.conv
+  const custom=r.preset==='custom'
+  const preset=custom||r.seed!=null&&r.seed!==1512?t('사용자 설정','Custom'):t('기본 설정','Standard')
+  return {Preset:preset,Seed:r.seed,Effort:custom?r.effort:r.thinking?'default':'',Thinking:r.thinking,
+   Temp:custom?a?.[0]:a?t('작업별 기본','Task default'):'',TopP:custom?a?.[1]:a?t('작업별 기본','Task default'):'',
+   TopK:custom?r.top_k:a?t('작업별 기본','Task default'):'',MinP:r.min_p,MaxTokens:custom?a?.[2]:a?t('작업별 기본','Task default'):''}
+ }
+ const configLabel=r=>r.preset==='custom'?[t('사용자 설정','Custom'),r.effort,'T '+r.sampling.conv[0],'Top-P '+r.sampling.conv[1],r.top_k!=null?'Top-K '+r.top_k:''].filter(Boolean).join(' · '):conditions(r).Preset
+ const records=rows.map((r,i)=>({...r,conditions:conditions(r),configLabel:configLabel(r),...each(r),issue:i+1,original:r.issue,key:i,flags:[],source:r.issue?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),size:r.GB,user:r.user||'—',
   header:{profile:{name:r.model,quant:r.quant,bpw:r.bpw,sizeBytes:r.GB==null?null:r.GB*1e9,hardware:{gpu:r.gpu,cpu:r.cpu,os:r.os,ram:r.ram},kv:r.kv,capture:r.capture,engine:r.engine,draft:r.draft},settings:{kv:r.kv}}}))
  const value=(r,k)=>Number.isFinite(r[k])?n(r[k],['tokens','ttft'].includes(k)?0:1):r.failures?.[k]?t('측정 실패','Failed'):'—'
  const system=r=>r.capture==='private'?[t('시스템 정보 비공개','Private system')]:[r.gpu,r.cpu,r.ram,r.os,r.engine,r.draft,r.kv+' KV',(r.context??'—')+' ctx',(r.slots??'—')+' slot','Driver '+r.driver]
  const inference=r=>{
   if(!r.thinking)return ''
   const applied=(raw,values)=>raw?.replace(/^[0-6](?:,[0-6])*/,codes=>codes.split(',').map(code=>values[code]).join(', '))
-  return [t('추론 요청 · 서버 기본','Effort · server default')+(r.effort==='default'?'':' ('+r.effort+')'),t('생각 모드 요청 · 꺼짐','Thinking requested off'),
+  return [configLabel(r),r.preset==='custom'?t('추론 요청 ','Effort ')+r.effort:t('추론 요청 · 서버 기본','Effort · server default')+(r.effort==='default'?'':' ('+r.effort+')'),t('생각 모드 ','Thinking ')+r.thinking,...'top_k min_p repeat_penalty repetition_penalty frequency_penalty presence_penalty reasoning_budget max_completion_tokens timeout_sec'.split(' ').filter(k=>r[k]!=null).map(k=>k+' '+r[k]),
    r.appliedEffort&&t('적용 강도 ','Effective effort ')+applied(r.appliedEffort,['none','minimal','low','medium','high','xhigh','max']),
    r.appliedThinking&&t('적용 생각 모드 ','Effective thinking ')+applied(r.appliedThinking,['off','on'])].filter(Boolean).join(' · ')
  }
  const settings=r=>`<section class="speedSettings">${esc([r.user?'@'+r.user:'—',r.original?t('사용자 제출','Self-reported'):t('기존 기록','Legacy'),...system(r),inference(r),'Seed '+r.seed,r.date].filter(Boolean).join(' · '))}
-    ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>`
+    ${Object.entries(r.sampling||{}).map(([j,[temp,p,cap,top]])=>'<div>'+esc(full(j)+'　T '+temp+' · Top-P '+p+(top!=null?' · Top-K '+top:'')+' · Max '+cap)+'</div>').join('')}</section>`
  function view(list){
   if(list.length===1)return details(list[0],k=>value(list[0],k))
   const head=list.map(r=>'<th>'+esc(r.model)+'<br>'+esc([r.quant,r.gpu,r.draft,'@'+r.user,r.original?'#'+r.original:r.date].filter(Boolean).join(' · '))+'</th>').join('')
-  return '<div class="speedCompare"><table><thead><tr><th></th>'+head+'</tr></thead><tbody>'+[...metrics,...cc.map(k=>'each'+k.slice(1))].map(k=>{
+  const params=[['Preset',t('측정 설정','Preset')],['Effort',t('추론 요청','Effort')],['Thinking',t('생각 모드','Thinking')],['Temp','T'],['TopP','Top-P'],['TopK','Top-K'],['MinP','Min-P'],['MaxTokens','Max tokens'],['Seed','Seed'],...Object.keys(list[0].sampling||{}).map(k=>[k,full(k)+' · T / P / Max / K']),...'top_k min_p repeat_penalty repetition_penalty frequency_penalty presence_penalty reasoning_budget max_completion_tokens timeout_sec appliedEffort appliedThinking'.split(' ').filter(k=>k!=='top_k').map(k=>[k,k])]
+  const configRows=params.map(([k,label])=>{
+   const vals=list.map(r=>r.conditions?.[k]??r.sampling?.[k]?.join(' / ')??r[k])
+   return vals.some(v=>v!=null&&v!=='')?'<tr><th>'+esc(label)+'</th>'+vals.map(v=>'<td>'+esc(String(v??'—'))+'</td>').join('')+'</tr>':''
+  }).join('')
+  return '<div class="speedCompare"><table><thead><tr><th></th>'+head+'</tr></thead><tbody>'+configRows+[...metrics,...cc.map(k=>'each'+k.slice(1))].map(k=>{
    const vals=list.map(r=>r[k]).filter(Number.isFinite)
    if(!vals.length)return ''
    const best=k==='ttft'?Math.min(...vals):Math.max(...vals)

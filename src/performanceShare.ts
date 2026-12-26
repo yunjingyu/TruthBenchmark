@@ -23,7 +23,7 @@ function describe(r:Result){
   acceptance:{},sampling:{}}
  for(const k of ['conv','struct','prose','chat','prefill','c1']){
   const c=settings(k==='prefill'?'p4':k,r.plan)
-  row.sampling[k]=[c.temperature,c.top_p,c.max_tokens,...(k==='chat'?[c.extra?.top_k]:[])]
+  row.sampling[k]=[c.temperature,c.top_p,c.max_tokens,...(k==='chat'&&c.extra?.top_k!=null?[c.extra.top_k]:[])]
  }
  for(const x of r.rows){
   if(!good(x)||!menu.includes(x.key)||x.key==='sustain')continue
@@ -47,21 +47,31 @@ function describe(r:Result){
    if(codes.length)row[dest]=[...new Set(codes)].sort().join(',')+' ('+codes.length+' of '+answers.length+')'
   }
  }
+ const custom=r.plan.custom
+ if(custom){
+  row.preset='custom'
+  const extra=custom.extra||{}
+  row.effort=extra.reasoning_effort||'default'
+  const think=(extra.chat_template_kwargs as {enable_thinking?:boolean}|undefined)?.enable_thinking
+  row.thinking=think==null?'default':think?'on':'off'
+  for(const key of 'top_k min_p repeat_penalty repetition_penalty frequency_penalty presence_penalty reasoning_budget max_completion_tokens timeout_sec'.split(' '))if(Number.isFinite(extra[key]))row[key]=extra[key]
+ }
  return row
 }
 // The ranking schema requires each label. Use its missing-value marker.
 function submission(row:Public){
  if(!privateSystem())return row
- return {...row,capture:'private',effort:'default',gpu:'—',driver:'—',cpu:'—',os:'—',ram:'—',engine:'—',draft:'—',kv:'—',context:null,slots:null}
+ return {...row,capture:'private',effort:row.preset?row.effort:'default',gpu:'—',driver:'—',cpu:'—',os:'—',ram:'—',engine:'—',draft:'—',kv:'—',context:null,slots:null}
 }
 function unavailable(r:Result,v:Public){
  if(r.state!=='done'||r.rows.length!==r.plan.keys.length||!r.rows.length||!r.rows.every(good))
   return t('선택한 측정을 모두 완료해야 합니다.','Complete all selected measurements first.')
  if(v.model==='—')return t('공개할 모델 이름을 확인할 수 없습니다.','The model name is unavailable.')
- if(r.suite!=='truth-performance-v1'||r.plan.custom||r.plan.seed!==1512||r.rows.some(x=>
+ if(r.suite!=='truth-performance-v1'||!Number.isInteger(r.plan.seed)||r.plan.seed<0||r.plan.seed>4294967295||
+   (r.plan.custom&&(r.plan.custom.seed!==r.plan.seed||!['default','none','minimal','low','medium','high','xhigh','max'].includes(v.effort)))||r.rows.some(x=>
    !menu.includes(x.key)||x.key==='sustain'||(x.key in tasks&&x.prompt!==tasks[x.key as keyof typeof tasks][2])||
    JSON.stringify(x.config)!==JSON.stringify(settings(x.key,r.plan))))
-  return t('공식 항목과 기본 설정으로 측정한 기록만 등록할 수 있습니다.','Only official tasks with default settings qualify.')
+  return t('공식 측정 항목과 저장된 실행 설정을 확인하세요.','Check official tasks and recorded settings.')
  if(v.chat!=null&&v.chars<5000)return t('Real Chat 답변이 5,000자 미만입니다.','Real Chat requires at least 5,000 characters.')
  if(r.rows.some(x=>!(v[x.key]>0))||v.avg!=null&&!(v.tokens>0))
   return t('유효한 속도와 토큰 수가 필요합니다. 캐시된 프리필은 제외됩니다.','Valid rates and token counts are required. Cached prefill is excluded.')
@@ -71,6 +81,7 @@ const keyOf=(r:Result)=>r.id.replaceAll('-','')
 function matchEntry(all:Entry[],r:Result,v:Public){
  const exact=all.find(x=>x.id===keyOf(r))
  if(exact)return exact
+ if(r.plan.custom||r.plan.seed!==1512)return
  // The manually imported results predate run IDs. Never infer ownership from a model name.
  if(!(v.avg>0&&v.tokens>0))return
  const matches=all.filter(x=>x.number<=0&&['avg','tokens','conv','struct','prose','chat','chars','chatTokens','GB'].every(k=>x.row[k]===v[k]))

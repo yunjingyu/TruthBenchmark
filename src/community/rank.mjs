@@ -287,10 +287,12 @@ export async function rankings(host,read,actions={}){
    GPU:gpu.split(/\s*[·•]|\s+\d+(?:\.\d+)?\s*(?:MiB|GiB|GB)\b/i)[0].replace(/^NVIDIA (GeForce )?/i,'').trim(),
    VRAM:gb?gb+' GB':'',CPU:hw.cpu,RAM:ram?ram+' GB':'',KV:p.kv,Draft:p.draft,Quant:p.quant
   }
-  return [r,Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,p.capture==='private'||!v||/^(Unknown|—)$/i.test(v)?'':String(v)]))]
+  const systemFields=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,p.capture==='private'||!v||/^(Unknown|—)$/i.test(v)?'':String(v)]))
+  for(const [key,value] of Object.entries(r.conditions||{}))systemFields[key]=value==null?'':String(value)
+  return [r,systemFields]
  }))
  const specs={OS:'OS',Engine:t('엔진','Engine'),Version:t('엔진 버전','Engine version'),GPU:'GPU',VRAM:'VRAM',CPU:'CPU',RAM:'RAM',KV:'KV',Draft:t('초안','Draft'),Quant:t('양자화','Quantization')}
- if(speed){delete specs.KV;delete specs.Draft}
+ if(speed){delete specs.KV;delete specs.Draft;Object.assign(specs,{Preset:t('측정 설정','Preset'),Effort:t('추론 요청','Reasoning effort'),Thinking:t('생각 모드','Thinking'),Temp:t('온도','Temperature'),TopP:'Top-P',TopK:'Top-K',MinP:'Min-P',MaxTokens:'Max tokens',Seed:'Seed'})}
  const specKeys=Object.keys(specs)
  const hardwareFilters=specKeys.map(k=>{
   const list=[...new Set(records.map(r=>equipment.get(r)[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
@@ -548,7 +550,7 @@ export async function rankings(host,read,actions={}){
    const expandable=r.children.length>1
    const branch=t('하위 순위','Rankings')+' ('+r.children.length+')'
    const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
-   const info=speed?[tag,p.hardware?.gpu,p.engine,p.draft]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
+   const info=speed?[tag,r.configLabel,p.hardware?.gpu,p.engine,p.draft]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
    if(!speed&&(p.capture||r.header.settings?.extra?.reasoning_effort||r.header.settings?.extra?.chat_template_kwargs))info.splice(1,0,t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
    if(name!==variantName)info.unshift(variantName.startsWith(name)?variantName.slice(name.length).replace(/^[- ·]+/,''):variantName)
    const companion=second?col[second]+' '+scoreText(r,second):''
@@ -642,7 +644,7 @@ export async function rankings(host,read,actions={}){
   const p=r.header.profile,k=order.value
   const badge=place<=3?place:'line'
   const issue=speed?r.original:r.issue
-  const meta=speed?[r.gpu,r.engine,r.draft,r.date]:[mode(r.header),p.hardware?.gpu,p.engine]
+  const meta=speed?[r.configLabel,r.gpu,r.engine,r.draft,r.date]:[mode(r.header),p.hardware?.gpu,p.engine]
   if(!speed)meta.unshift(t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
   if(issue)meta.unshift(t('제출 #','Submission #')+issue)
   const caption=companionKey?col[companionKey]+' '+scoreText(r,companionKey):k==='accuracy'?counts(r):col[k]
