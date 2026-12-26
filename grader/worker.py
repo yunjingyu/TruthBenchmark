@@ -27,6 +27,7 @@ from functools import *
 from heapq import *
 from bisect import *
 from math import *
+del pow  # Keep the built-in integer and three-argument forms.
 sys.setrecursionlimit(1 << 20)
 """
 FUNCTION_DRIVER = """import json, sys, contextlib
