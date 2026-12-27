@@ -9,7 +9,7 @@ use std::{
 };
 use tauri::Manager;
 
-fn local(url: &Url) -> bool {
+pub(crate) fn local(url: &Url) -> bool {
     matches!(url.host_str(), Some("localhost" | "[::1]"))
         || url
             .host_str()
@@ -112,12 +112,16 @@ fn set_kv(p: &mut Value, k: Option<&str>, v: Option<&str>) {
     }
 }
 
-async fn read_json(url: Url, key: &str) -> Option<Value> {
-    let mut r = runner::auth(runner::client().ok()?.get(url), key)
+async fn read_endpoint(url: Url, key: &str) -> Option<(Value,Option<std::net::SocketAddr>)> {
+    let r = runner::auth(runner::client(&url).ok()?.get(url), key)
         .timeout(Duration::from_secs(4))
         .send()
         .await
         .ok()?;
+    let peer = r.remote_addr();
+    Some((read_json(r).await?,peer))
+}
+async fn read_json(mut r: reqwest::Response) -> Option<Value> {
     if !r.status().is_success() {
         return None;
     }
@@ -146,7 +150,7 @@ fn matching<'a>(data: &'a Value, model: &str) -> (Option<&'a Value>, usize) {
 }
 pub(crate) fn model_context(entry: &Value) -> Option<u64> {
     // Prefer the running server's window to architectural maxima.
-    ["/default_generation_settings/n_ctx", "/n_ctx", "/max_model_len", "/context_length",
+    ["/default_generation_settings/n_ctx", "/loaded_context_length", "/n_ctx", "/max_model_len", "/context_length",
      "/context_window", "/meta/n_ctx", "/meta/context_length", "/max_context_length",
      "/max_context", "/max_position_embeddings"].iter()
         .filter_map(|key| entry.pointer(key))
@@ -174,7 +178,8 @@ fn api_profile(model: &str, entry: &Value) -> Value {
         "llamacpp" | "llama.cpp" => "llama.cpp",
         "ollama" => "Ollama",
         "vllm" => "vLLM",
-        "lmstudio" | "lm studio" => "LM Studio",
+        "lmstudio" | "lm studio" | "lm-studio" => "LM Studio",
+        "mlx" | "mlx-lm" | "mlx_lm" | "mlx_lm.server" => "MLX LM",
         "sglang" => "SGLang",
         _ => "Unknown",
     };
@@ -277,9 +282,181 @@ async fn machine(port: u16, perf: bool) -> Option<Value> {
         .ok()?;
     serde_json::from_slice(&o.stdout).ok()
 }
-#[cfg(not(windows))]
+#[cfg(target_os="linux")]
 async fn machine(port: u16, _: bool) -> Option<Value> {
     crate::linux_host::info(&port.to_string()).await.ok()
+}
+
+#[cfg(target_os="macos")]
+pub(crate) mod mac {
+    use super::*;
+    use futures_util::{stream, StreamExt};
+    use std::{net::{IpAddr, SocketAddr},process::Stdio};
+
+    // Absolute system tools only. Never forward their raw output to the webview.
+    async fn query(tool:&str,args:&[&str],seconds:u64)->Option<String>{
+        let mut cmd=tokio::process::Command::new(tool);
+        cmd.args(args).env("LC_ALL","C").stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+        let out=tokio::time::timeout(Duration::from_secs(seconds),cmd.output()).await.ok()?.ok()?;
+        if !out.status.success()||out.stdout.len()>4*1024*1024{return None}
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+    async fn sysctl(name:&str)->Option<String>{
+        query("/usr/sbin/sysctl",&["-n",name],2).await
+    }
+    fn label(text:&str)->bool{
+        !text.is_empty()&&text.len()<=90&&text.chars().all(|c|c.is_alphanumeric()||" .-+()®™".contains(c))
+    }
+    pub(crate) async fn hardware()->Value{
+        let (cpu,ram,arm,os,display)=tokio::join!(
+            sysctl("machdep.cpu.brand_string"),sysctl("hw.memsize"),sysctl("hw.optional.arm64"),
+            query("/usr/bin/sw_vers",&["-productVersion"],2),
+            query("/usr/sbin/system_profiler",&["SPDisplaysDataType","-json"],8)
+        );
+        let silicon=cfg!(target_arch="aarch64")||arm.as_deref()==Some("1");
+        let mut hw=json!({"os":"macOS","gpu":[]});
+        if let Some(v)=os.filter(|v|v.len()<=20&&v.bytes().all(|c|c.is_ascii_digit()||c==b'.')){
+            hw["os"]=json!(format!("macOS {v} {}",if silicon{"arm64"}else{"x86_64"}));
+        }
+        // Intel brand strings include a clock suffix such as " @ 2.60GHz".
+        if let Some(c)=cpu.as_deref().map(|v|v.split(" @ ").next().unwrap_or("").trim()).filter(|v|label(v)){
+            hw["cpu"]=json!(c)
+        }
+        if let Some(n)=ram.and_then(|v|v.parse::<u64>().ok()).filter(|v|*v>0){hw["ram"]=json!(n)}
+        // Select only GPU model and memory type/size. No display or system identifiers.
+        let data=display.and_then(|s|serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+        let mut cards=Vec::new();
+        for row in data["SPDisplaysDataType"].as_array().into_iter().flatten(){
+            let Some(name)=first(row,&["/sppci_model","/_name"]).filter(|v|label(v)) else {continue};
+            let memory=if silicon&&name.starts_with("Apple "){"Unified memory"}
+                else if row.get("spdisplays_vram_shared").is_some(){"Shared memory"}
+                else {row["spdisplays_vram"].as_str().filter(|v|v.len()<16&&label(v)).unwrap_or("")};
+            cards.push(if memory.is_empty(){name.to_owned()}else{format!("{name} · {memory}")});
+        }
+        hw["gpu"]=json!(cards);
+        hw
+    }
+
+    struct Listener { pid:u32, name:String, address:SocketAddr }
+    async fn listeners(peer:Option<SocketAddr>)->Option<Vec<Listener>>{
+        let uid=query("/usr/bin/id",&["-u"],2).await?.parse::<u32>().ok()?.to_string();
+        let tcp=peer.map(|v|format!("-iTCP:{}",v.port())).unwrap_or_else(||"-iTCP".to_owned());
+        let list=query("/usr/sbin/lsof",&["-nP","+c","0","-a","-u",&uid,&tcp,"-sTCP:LISTEN","-Fpcn"],4).await?;
+        let (mut pid,mut name)=(0u32,String::new());
+        let mut rows=Vec::new();
+        for line in list.lines(){
+            if let Some(v)=line.strip_prefix('p'){pid=v.parse().ok()?;name.clear();continue}
+            if let Some(v)=line.strip_prefix('c'){name=v.to_ascii_lowercase();continue}
+            let Some((host,port))=line.strip_prefix('n').and_then(|v|v.rsplit_once(':')) else {continue};
+            let Ok(port)=port.parse::<u16>() else {continue};
+            let ip=match host.trim_matches(['[',']']){
+                "*"|"0.0.0.0"|"::"=>peer.map(|p|p.ip()).unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+                host=>match host.parse::<IpAddr>(){Ok(ip) if ip.is_loopback()=>ip,_=>continue}
+            };
+            let address=SocketAddr::new(ip,port);
+            if pid!=0&&!name.is_empty()&&peer.is_none_or(|v|v==address){
+                rows.push(Listener{pid,name:name.clone(),address});
+            }
+        }
+        rows.sort_by_key(|l|(l.address,l.pid));
+        rows.dedup_by_key(|l|(l.address,l.pid));
+        Some(rows)
+    }
+
+    // Read launch settings only for a known server or a Python process owning the listener.
+    // Only the allowlisted values below are used by cli_profile and local file matching.
+    async fn server(l:&Listener,details:bool)->Option<Value>{
+        let python=l.name.starts_with("python");
+        let mut name=match l.name.as_str(){
+            "llama-server"|"llama-box"|"llamafile"|"ollama"|"lms"|"lm studio"|"koboldcpp"|
+            "localai"|"vllm"|"sglang"|"ogre"|"basalt"|"mlx_lm.server"=>l.name.as_str(),
+            "lm studio helper"|"lm studio helper (renderer)"|"lm studio helper (gpu)"=>"lm studio",
+            _ if python=>"python",
+            _=>return None,
+        };
+        let pid=l.pid.to_string();
+        let args=if python||details{
+            query("/bin/ps",&["-ww","-p",&pid,"-o","command="],2).await.unwrap_or_default()
+        }else{String::new()};
+        let words:Vec<_>=args.split_whitespace().collect();
+        if python{
+            name=words.iter().find_map(|v|match v.rsplit('/').next()?{
+                "mlx_lm.server"|"mlx_lm.server.py"=>Some("mlx_lm.server"),
+                "llama_cpp.server"=>Some("llama-server"),
+                "vllm.entrypoints.openai.api_server"|"vllm"=>Some("vllm"),
+                "sglang.launch_server"=>Some("sglang"),
+                _=>None
+            })?;
+        }
+        let mut flags=json!({});
+        let mut bin=None;
+        if details{
+            if !python{
+                bin=query("/bin/ps",&["-ww","-p",&pid,"-o","comm="],2).await
+                    .filter(|v|Path::new(v).is_absolute()&&Path::new(v).file_name()
+                        .and_then(|p|p.to_str()).is_some_and(|n|n.eq_ignore_ascii_case(&l.name)));
+            }
+            for (i,word) in words.iter().enumerate(){
+                let (key,value)=word.split_once('=').unwrap_or((*word,words.get(i+1).copied().unwrap_or("")));
+                if value.is_empty()||value.starts_with('-'){continue}
+                match key{
+                    "--model"|"-m"|"--model-path"|"--model-dir" if Path::new(value).is_absolute()=>{
+                        // ps joins arguments. Don't infer a path when another word may belong to it.
+                        let next=i+if word.contains('='){1}else{2};
+                        if words.get(next).is_none_or(|s|s.starts_with('-')){flags[key]=json!(value)}
+                    }
+                    "--ctx-size"|"-c"|"--max-context"|"--max-model-len"|"--context-length"|
+                    "--cache-type-k"|"--cache-type-v"|"-ctk"|"-ctv"|"--kv-cache-dtype"|
+                    "--spec"|"--spec-type"|"--draft-max"|"--spec-draft-n-max"|
+                    "--gpu-layers"|"-ngl"|"--n-gpu-layers"|"--device"=>flags[key]=json!(value),
+                    _=>{}
+                }
+            }
+        }
+        Some(json!({"name":name,"pid":l.pid,"flags":flags,"bin":bin}))
+    }
+
+    pub(super) async fn machine(peer:SocketAddr,perf:bool,count:usize)->Option<Value>{
+        if !peer.ip().is_loopback(){return None}
+        let listeners=listeners(Some(peer)).await?;
+        // A proxy, tunnel or ambiguous port must not acquire this Mac's hardware.
+        if listeners.len()!=1{return None}
+        let mut app=server(&listeners[0],true).await?;
+        // A single server can advertise many models. Its launch path and defaults
+        // cannot be assigned to a specific model without a matching alias.
+        if count>1{
+            app["flags"]=json!({});
+        }
+        let mut host=hardware().await;
+        host["apps"]=json!([app]);
+        host["matched_listener"]=json!(true);
+        if perf{
+            let (cores,threads)=tokio::join!(sysctl("hw.physicalcpu"),sysctl("hw.logicalcpu"));
+            host["perf"]=json!({"cores":cores.and_then(|s|s.parse::<u32>().ok()),"threads":threads.and_then(|s|s.parse::<u32>().ok())});
+        }
+        Some(host)
+    }
+
+    async fn entries(l:Listener)->Option<Vec<Value>>{
+        let app=server(&l,false).await?;
+        let url=format!("http://{}/v1",l.address);
+        let route=runner::endpoint(&url,"models").ok()?;
+        let res=runner::client(&route).ok()?.get(route).timeout(Duration::from_secs(2)).send().await.ok()?;
+        let row=|model:&str,auth:bool|json!({"app":app["name"],"url":url,"model":model,"auth":auth});
+        if matches!(res.status().as_u16(),401|403){return Some(vec![row("",true)])}
+        let data=read_json(res).await?;
+        let items=data["data"].as_array().or_else(||data["models"].as_array()).or_else(||data.as_array())?;
+        let mut rows:Vec<_>=items.iter().filter_map(|item|first(item,&["/id","/model","/name"]).or_else(||item.as_str()))
+            .filter(|s|!s.is_empty()&&s.len()<=1024&&!s.chars().any(char::is_control))
+            .map(|s|row(s,false)).collect();
+        if items.is_empty(){rows.push(row("",false))}
+        Some(rows)
+    }
+    pub(super) async fn models()->Result<Value,String>{
+        let list=listeners(None).await.ok_or("macOS local model discovery unavailable")?;
+        let rows:Vec<_>=stream::iter(list).map(entries).buffered(4).collect().await;
+        Ok(Value::Array(rows.into_iter().flatten().flatten().collect()))
+    }
 }
 
 fn flag<'a>(app: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -301,7 +478,7 @@ fn select_app<'a>(host: &'a Value, model: &str, count: usize, props: &Value) -> 
             continue;
         }
         let same = path.zip(f).map(|(x, y)| {
-            #[cfg(target_os="linux")]
+            #[cfg(unix)]
             if x.starts_with('/') || y.starts_with('/') { return Path::new(x)==Path::new(y); }
             x.replace('/', "\\")
                 .eq_ignore_ascii_case(&y.replace('/', "\\"))
@@ -313,7 +490,7 @@ fn select_app<'a>(host: &'a Value, model: &str, count: usize, props: &Value) -> 
             || f.is_some_and(|n| {
                 n == model || Path::new(n).file_stem().and_then(|s| s.to_str()) == Some(model)
             });
-        if count != 1 && !named && same != Some(true) {
+        if count != 1 && !named && same != Some(true) && host["matched_listener"]!=true {
             continue;
         }
         let native = a["bin"].as_str().is_some_and(|v| !v.is_empty());
@@ -346,6 +523,8 @@ fn cli_profile(p: &mut Value, a: &Value) {
         ("sglang", "SGLang"),
         ("lms", "LM Studio"),
         ("lm studio", "LM Studio"),
+        ("mlx_lm", "MLX LM"),
+        ("localai", "LocalAI"),
     ] {
         if engine.starts_with(prefix) {
             p["engine"] = json!(label);
@@ -472,6 +651,13 @@ fn hardware(host: &Value, app: &Value, entry: &Value) -> Option<Value> {
 // A missing GPU mapping does not invalidate the matched server's other fields.
 fn host_details(host:&Value, proc:&Value, entry:&Value)->Value {
     let mut hw=hardware(host,proc,entry).unwrap_or_else(||json!({}));
+    #[cfg(target_os="macos")]
+    if let Some(cards)=host["gpu"].as_array(){
+        let cpu_only=flag(proc,&["--gpu-layers","-ngl","--n-gpu-layers"])==Some("0")
+            ||matches!(flag(proc,&["--device"]),Some("cpu"|"none"));
+        // The host inventory cannot identify which GPU ran a multi-GPU workload.
+        if !cpu_only&&cards.len()==1{hw["gpu"]=cards[0].clone()}
+    }
     for k in ["cpu","os"] {
         if let Some(v)=host[k].as_str().map(str::trim).filter(|v|!v.is_empty()&&v.len()<=160&&!v.chars().any(|c|c.is_control()||"<>/\\".contains(c))) {
             hw[k]=json!(v);
@@ -502,7 +688,7 @@ fn defaults(p:&mut Value,entry:&Value,props:&Value){
 }
 fn disk_file(value: &str) -> Option<PathBuf> {
     let path = PathBuf::from(value);
-    #[cfg(target_os="linux")]
+    #[cfg(unix)]
     {
         if !path.is_absolute() || path.starts_with("/dev") || path.starts_with("/proc")
             || path.starts_with("/sys") || !path.metadata().is_ok_and(|m| m.is_file() || m.is_dir()) {
@@ -540,7 +726,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path, perf:bool) {
     }
     if let Some(bin) = a["bin"].as_str().and_then(disk_file) {
         if !perf && community::enabled()
-            && (cfg!(target_os="linux") || bin.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
+            && (cfg!(unix) || bin.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
         {
             if let Ok(fp) = community::fingerprint(root, vec![bin]) {
                 p["binary"] = fp
@@ -570,15 +756,24 @@ pub async fn performance_discover(app:tauri::AppHandle,url:String,key:String,mod
 async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:bool,fingerprint:bool)->Result<Value,String>{
     let endpoint = runner::endpoint(&url, "models")?;
     let local = local(&endpoint);
-    let (api, host) = tokio::join!(read_json(endpoint.clone(), &key), async {
+    #[cfg(not(target_os="macos"))]
+    let (api, host) = tokio::join!(read_endpoint(endpoint.clone(), &key), async {
         if local {
             machine(endpoint.port_or_known_default()?,perf).await
         } else {
             None
         }
     });
-    let data = api.unwrap_or(Value::Null);
+    #[cfg(target_os="macos")]
+    let api=read_endpoint(endpoint.clone(),&key).await;
+    let (data,_peer) = api.unwrap_or_default();
     let (hit, count) = matching(&data, &model);
+    #[cfg(target_os="macos")]
+    let host=match _peer{
+        Some(addr) if local&&endpoint.path()=="/v1/models"&&hit.is_some()
+            &&Some(addr.port())==endpoint.port_or_known_default()=>mac::machine(addr,perf,count).await,
+        _=>None,
+    };
     let mut p = api_profile(&model, hit.unwrap_or(&Value::Null));
     p["capture"]=json!(if hit.is_some() {"server"}else{"missing"});
     defaults(&mut p, hit.unwrap_or(&Value::Null), &Value::Null);
@@ -600,7 +795,7 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
             if count > 1 {
                 route.query_pairs_mut().append_pair("model", &model);
             }
-            if let Some(info) = read_json(route, &key).await {
+            if let Some((info,_)) = read_endpoint(route, &key).await {
                 if info["model_alias"].as_str().is_none_or(|s| s == model) {
                     if let Some(b) = first(&info, &["/basalt/version", "/build_info"]) {
                         version(&mut p, b.trim_start_matches("basalt "));
@@ -758,7 +953,9 @@ pub async fn local_openai_models() -> Result<Value,String> {
         if !out.status.success(){return Err("Local API discovery failed".into())}
         serde_json::from_slice(&out.stdout).map_err(|e|e.to_string())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os="macos")]
+    return mac::models().await;
+    #[cfg(target_os="linux")]
     crate::linux_host::info("models").await
 }
 

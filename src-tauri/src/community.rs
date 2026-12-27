@@ -297,9 +297,9 @@ pub async fn community_file(app: tauri::AppHandle, engine: bool) -> R {
     let dialog = rfd::AsyncFileDialog::new();
 #[cfg(not(target_os="linux"))]
     let paths = if engine {
-        dialog
-            .add_filter("Engine", &["exe", "dll"])
-            .pick_file()
+        #[cfg(windows)]
+        let dialog=dialog.add_filter("Engine", &["exe", "dll"]);
+        dialog.pick_file()
             .await
             .map(|v| vec![v])
     } else {
@@ -393,7 +393,9 @@ pub fn fingerprint(root: &std::path::Path, paths: Vec<PathBuf>) -> R {
 pub async fn community_hardware() -> R {
 #[cfg(target_os="linux")]
  return crate::linux_host::info("hardware").await;
-#[cfg(not(target_os="linux"))]
+#[cfg(target_os="macos")]
+ return Ok(crate::discovery::mac::hardware().await);
+#[cfg(windows)]
 
     tauri::async_runtime::spawn_blocking(||{
  let root=PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows required")?).join("System32");

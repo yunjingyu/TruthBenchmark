@@ -1,9 +1,8 @@
-"""Linux parent side. Only input, guest source, and a fixed execution mode cross this boundary.
+"""Unix parent side. Only input, guest source, and a fixed execution mode cross this boundary.
 
 Port of the Windows Job Object sandbox from grader/isolate.py. The child
-wasi_runner gets an address-space rlimit (the Linux analogue of the Windows
-PROCESS_MEMORY limit; the guest's own memory is capped separately inside
-wasmtime), dies with the parent, and is killed on any wall-clock deadline.
+wasi_runner enforces guest memory limits with Wasmtime and is killed on
+any wall-clock deadline. Linux also sets a parent-side address-space limit.
 The Windows ACTIVE_PROCESS limit has no cheap equivalent and wasi_runner
 never forks, so it is not enforced here.
 """
@@ -100,7 +99,10 @@ class Isolate:
             self.proc = subprocess.Popen(
                 [sys.executable, "-I", "-B", "-u", str(folder / "wasi_runner.py")],
                 cwd=folder, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, preexec_fn=restrict_process(),
+                # Darwin maps the shared cache independently of WASI memory.
+                # Apply its core-file limit in the child, without a fork hook.
+                stderr=subprocess.DEVNULL,
+                preexec_fn=None if sys.platform == "darwin" else restrict_process(),
                 start_new_session=True,
             )
             try:

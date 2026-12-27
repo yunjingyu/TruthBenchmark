@@ -19,8 +19,11 @@ pub(crate) fn root(app: &AppHandle) -> Res<PathBuf> {
     Ok(app.path().app_local_data_dir().map_err(err)?.join("Truth200-v1"))
 }
 pub(crate) fn grader(app: &AppHandle) -> Res<PathBuf> {
-    if public(app) { Ok(root(app)?.join("grader")) } else { Ok(crate::resource(app, "grader")) }
+    if public(app) && !cfg!(target_os="macos") { Ok(root(app)?.join("grader")) } else { Ok(crate::resource(app, "grader")) }
 }
+
+#[cfg(target_os="macos")]
+pub(crate) const MAC_PYTHON: &str = "python/bin/python3.13";
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub fn public_build(app: AppHandle) -> bool { public(&app) }
@@ -46,7 +49,22 @@ pub async fn public_setup(app: AppHandle) -> Res<bool> {
     }
 #[cfg(target_os="linux")]
     return Ok(!["truth200.json.gz","grader/runtime.sha256","grader/venv/bin/python","grader/worker.py","grader/isolate.py","grader/wasi_runner.py","grader/wasi/python.wasm","grader/wasi/lib/python313.zip","grader/venv/lib/python3.13/site-packages/lm_eval/tasks/ifeval/utils.py","grader/nltk_data/tokenizers/punkt_tab/english/ortho_context.tab"].iter().all(|name|dir.join(name).is_file()));
-#[cfg(not(target_os="linux"))]
+    #[cfg(target_os="macos")]
+    {
+        // The interpreter and native modules belong to this app's architecture.
+        // Only the verified question pack is installed in the user's data folder.
+        for name in [MAC_PYTHON, "web/setup_linux.py", "scripts/setup_ca.py", "scripts/cacert.pem",
+            "scripts/lcb-index.json", "scripts/topics.json", "grader/fetch_lcb.py", "grader/fetch_gpqa.py",
+            "grader/worker.py", "grader/isolate.py", "grader/wasi_runner.py", "grader/wasi/python.wasm",
+            "grader/wasi/lib/python313.zip", "grader/nltk_data/tokenizers/punkt_tab/english/ortho_context.tab",
+            "python/lib/python3.13/site-packages/lm_eval/tasks/ifeval/utils.py"] {
+            if !crate::resource(&app,name).is_file() {
+                return Err(format!("Missing macOS grading resource: {name}. Reinstall Truth Benchmark."));
+            }
+        }
+        return Ok(!dir.join("truth200.json.gz").is_file());
+    }
+#[cfg(not(any(target_os="linux", target_os="macos")))]
     Ok(!["truth200.json.gz","grader/runtime.sha256","grader/python.exe","grader/worker.py",
         "grader/wasi/python.wasm","grader/wasi/lib/python313.zip","grader/wasmtime/win32-x86_64/_wasmtime.dll",
         "grader/lm_eval/tasks/ifeval/utils.py","grader/nltk_data/tokenizers/punkt_tab/english/ortho_context.tab"]
@@ -57,16 +75,18 @@ pub async fn public_setup(app: AppHandle) -> Res<bool> {
 pub async fn prepare_truth(app: AppHandle, from_file: bool, events: Channel<Value>) -> Res<bool> {
     if !public(&app) { return Err("Only available in the public installer".into()); }
     let _exclusive = PREPARING.try_lock().map_err(|_| "Setup already in progress")?;
-#[cfg(not(target_os="linux"))]
+#[cfg(not(any(target_os="linux", target_os="macos")))]
     let home = crate::resource(&app, "bootstrap");
 #[cfg(target_os="linux")]
     let mut cmd=Command::new("python3");
-    #[cfg(target_os="linux")]
+    #[cfg(target_os="macos")]
+    let mut cmd = Command::new(crate::resource(&app, MAC_PYTHON));
+    #[cfg(any(target_os="linux",target_os="macos"))]
     cmd.args(["-I","-B","-u"]).arg(crate::resource(&app,"web/setup_linux.py")).arg(root(&app)?)
      .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit()).kill_on_drop(true);
-#[cfg(not(target_os="linux"))]
+#[cfg(not(any(target_os="linux", target_os="macos")))]
     let mut cmd = Command::new(home.join("python.exe"));
-#[cfg(not(target_os="linux"))]
+#[cfg(not(any(target_os="linux", target_os="macos")))]
     cmd.current_dir(&home).args(["-I","-B","-X","utf8","-u","bootstrap.py"]).arg(root(&app)?)
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]

@@ -62,11 +62,22 @@ fn verified(path: &Path) -> bool {
         }
     }
 }
-pub fn gh_path() -> Result<PathBuf, String> {
 #[cfg(target_os="linux")]
- return crate::linux_host::tool("gh");
-#[cfg(not(target_os="linux"))]
- {
+pub fn gh_path() -> Result<PathBuf, String> {
+    crate::linux_host::tool("gh")
+}
+#[cfg(target_os = "macos")]
+pub fn gh_path() -> Result<PathBuf, String> {
+    #[cfg(not(debug_assertions))]
+    let sha = env!("TRUTH_MAC_GH_SHA256");
+    #[cfg(debug_assertions)]
+    let sha = option_env!("TRUTH_MAC_GH_SHA256").unwrap_or_default();
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let contents = exe.ancestors().nth(2).ok_or("No macOS application bundle")?;
+    crate::mac_tool(contents.join("Resources/bin/gh"), sha)
+}
+#[cfg(windows)]
+pub fn gh_path() -> Result<PathBuf, String> {
     if let Some(dir) = env::var_os("ProgramFiles") {
         let sys = PathBuf::from(dir).join("GitHub CLI/gh.exe");
         if sys.is_file() {
@@ -86,14 +97,13 @@ pub fn gh_path() -> Result<PathBuf, String> {
         Err("Connect GitHub in Settings.".into())
     }
 }
-}
-#[cfg(not(target_os="linux"))]
+#[cfg(windows)]
 fn system_tool(relative: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(env::var_os("SystemRoot").ok_or(PREPARE)?)
         .join("System32")
         .join(relative))
 }
-#[cfg(not(target_os="linux"))]
+#[cfg(windows)]
 fn extract(bytes: Vec<u8>) -> Result<PathBuf, String> {
     if bytes.len() != ZIP_SIZE || format!("{:x}", Sha256::digest(&bytes)) != ZIP_SHA {
         return Err("GitHub CLI archive verification failed.".into());
@@ -160,7 +170,11 @@ $zip.Dispose()
 }
 #[cfg(target_os="linux")]
 async fn prepare()->Result<PathBuf,String>{gh_path()}
-#[cfg(not(target_os="linux"))]
+#[cfg(target_os = "macos")]
+async fn prepare() -> Result<PathBuf, String> {
+    tokio::task::spawn_blocking(gh_path).await.map_err(|e| e.to_string())?
+}
+#[cfg(windows)]
 async fn prepare() -> Result<PathBuf, String> {
     if let Ok(path) = tokio::task::spawn_blocking(gh_path)
         .await
@@ -292,7 +306,9 @@ async fn authorize(app: &tauri::AppHandle, path: &Path) -> Result<(), String> {
             shown = true;
 #[cfg(target_os="linux")]
             let _=Command::new("xdg-open").arg(DEVICE).spawn();
-#[cfg(not(target_os="linux"))]
+            #[cfg(target_os = "macos")]
+            let _ = hidden(Path::new("/usr/bin/open")).kill_on_drop(false).arg(DEVICE).spawn();
+            #[cfg(windows)]
             {let mut browser = hidden(&system_tool("rundll32.exe")?);
             browser
                 .kill_on_drop(false)

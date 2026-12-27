@@ -64,10 +64,16 @@ pub struct Output {
     pub more: Map<String, Value>,
 }
 
-pub(crate) fn client() -> Result<&'static Client, String> {
+pub(crate) fn client(endpoint: &Url) -> Result<&'static Client, String> {
     static HTTP: OnceLock<Result<Client, String>> = OnceLock::new();
-    HTTP.get_or_init(|| {
-        Client::builder()
+    static DIRECT: OnceLock<Result<Client, String>> = OnceLock::new();
+    // macOS system proxies must not receive local model prompts or API keys.
+    let direct = cfg!(target_os="macos") && crate::discovery::local(endpoint);
+    let cache = if direct { &DIRECT } else { &HTTP };
+    cache.get_or_init(|| {
+        let builder = Client::builder();
+        let builder = if direct { builder.no_proxy() } else { builder };
+        builder
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(30))
@@ -187,7 +193,8 @@ async fn checked(mut resp: Response) -> Result<Response, String> {
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn models(url: String, key: String, details: Option<bool>) -> Result<Value, String> {
-    let req = auth(client()?.get(endpoint(&url, "models")?), &key);
+    let endpoint = endpoint(&url, "models")?;
+    let req = auth(client(&endpoint)?.get(endpoint), &key);
     let resp = req
         .timeout(Duration::from_secs(30))
         .send()
@@ -1000,8 +1007,9 @@ async fn run(
     stream: Channel<Delta>,
 ) -> Result<Output, String> {
     let (body, idle) = payload(&config, prompt, seed)?;
+    let route = endpoint(&config.url, "chat/completions")?;
     let mut req = auth(
-        client()?.post(endpoint(&config.url, "chat/completions")?),
+        client(&route)?.post(route),
         &config.key,
     )
     .json(&body);
@@ -1377,7 +1385,7 @@ pub async fn performance_tokens(url:String,key:String,model:String,content:Strin
     let mut u=endpoint(&url,"models").ok()?;
     if u.path()!="/v1/models" {return None}
     u.set_path("/tokenize");
-    let res=local_json(auth(client().ok()?.post(u).timeout(Duration::from_secs(8)),&key)
+    let res=local_json(auth(client(&u).ok()?.post(u).timeout(Duration::from_secs(8)),&key)
         .json(&json!({"model":model,"content":content,"prompt":content,"parse_special":true}))).await?;
     res["count"].as_u64().map(|n|n as usize).or_else(||res["tokens"].as_array().map(Vec::len))
 }

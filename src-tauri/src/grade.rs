@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration};
 use tauri::State;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -16,7 +16,13 @@ struct Process {
     output: BufReader<ChildStdout>,
 }
 impl Process {
-    fn new(dir: &PathBuf) -> Result<Self> {
+    fn new(app: &tauri::AppHandle) -> Result<Self> {
+        let dir = crate::bootstrap::grader(app)?;
+        #[cfg(target_os="macos")]
+        let mut cmd = Command::new(crate::resource(app, crate::bootstrap::MAC_PYTHON));
+        #[cfg(target_os="macos")]
+        cmd.arg("-B");
+        #[cfg(not(target_os="macos"))]
         let mut cmd = Command::new(dir.join(if cfg!(target_os="linux"){"venv/bin/python"}else{"python.exe"}));
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
@@ -140,7 +146,7 @@ pub async fn grade_answer(
     };
     let mut slot = state.child.lock().await;
     if slot.is_none() {
-        *slot = Some(Process::new(&crate::bootstrap::grader(&app)?)?);
+        *slot = Some(Process::new(&app)?);
     }
     let worker = slot.as_mut().ok_or("Grading worker unavailable")?;
     let res = tokio::time::timeout(Duration::from_secs(650), worker.send(&msg))

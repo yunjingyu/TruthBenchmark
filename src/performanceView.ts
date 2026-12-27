@@ -18,9 +18,12 @@ export function spark(a?:Reply){
 function head(r:Result){
  const p=r.profile,w=p.hardware||{},m=p.system?.memory?.[0],ram=w.ram||p.ram
  const gpu=w.gpu?.replace(/NVIDIA GeForce |NVIDIA /g,'')
+ const unified=gpu?.endsWith(' · Unified memory')
+ const graphics=unified?gpu.split(' · ')[0]:gpu?.replace(' · Shared memory',' · '+t('공유 메모리','Shared memory'))
  const cpu=(w.cpu||p.cpu)?.replace(/AMD |Intel\(R\) | \d+-Core Processor.*/g,'')
+ const memory=ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB'
  return '<div class="pfmodel"><strong>'+h(p.name&&p.name!=='Unnamed model'?p.name:r.label||r.model)+'</strong><b>'+h(!p.name||p.name==='Unnamed model'||r.label===p.name?'':r.label)+'</b><small>'+join([p.quant,p.bpw&&num(+p.bpw,2)+' bpw',p.sizeBytes&&num(p.sizeBytes/1e9,2)+' GB'])+'</small><span></span><button data-pf="configure">'+icon('Settings2')+t('실행 설정','Settings')+'</button><em>'+h(r.state==='running'?t('측정 중','Running')+' '+title(r.rows.at(-1)?.key||'conv'):r.state==='done'?t('측정 완료','Complete'):t('일부 완료','Partial'))+'</em></div>'+
- '<div class="pfenv">'+join([gpu||(!r.local?t('원격 서버','Remote server'):null),cpu,m?.speed&&(({34:'DDR5',26:'DDR4'} as Record<number,string>)[m.type]||'RAM')+'-'+m.speed,ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',w.os||p.os,p.engine,p.version,p.draft,p.kv&&p.kv+' KV',p.context&&p.context+' ctx'])+'</div>'
+ '<div class="pfenv">'+join([graphics||(!r.local?t('원격 서버','Remote server'):null),graphics===cpu?null:cpu,m?.speed&&(({34:'DDR5',26:'DDR4'} as Record<number,string>)[m.type]||'RAM')+'-'+m.speed,unified?[t('통합 메모리','Unified memory'),memory].filter(Boolean).join(' '):memory,w.os||p.os,p.engine,p.version,p.draft,p.kv&&p.kv+' KV',p.context&&p.context+' ctx'])+'</div>'
 }
 const active=(r:Result)=>r.rows.find(x=>!x.done)
 function chat(r:Result){

@@ -1,0 +1,115 @@
+name: Native macOS packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            host: macos-15
+            triple: aarch64
+            cli: arm64
+            python_sha: d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8
+            gh_sha: 1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509
+            wheel_sha: 5636d691e36e5274b13fe38182b1f627b2e35dcecc63944012c2470f9484fc45
+            wheel_url: https://files.pythonhosted.org/packages/2b/47/9f9b654f853598bae0850fa22bba168103e45d31b5a2a893ed474f28d54a/imageio_ffmpeg-0.8.1-py3-none-macosx_12_0_arm64.whl
+          - arch: x64
+            host: macos-15-intel
+            triple: x86_64
+            cli: amd64
+            python_sha: f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0
+            gh_sha: 6cbee34b495083414c5d24539741b1cd0628ac96f8ee1007ca205f1a4a3f50c4
+            wheel_sha: 9538a10e598257263b5de1a1c1b86e7603417bc219245b1e279b452e5e48cc20
+            wheel_url: https://files.pythonhosted.org/packages/da/24/2c3a7c69453bfb8374ddbbb5007346bad4a4247bc86882f3521cd615f929/imageio_ffmpeg-0.8.1-py3-none-macosx_10_13_x86_64.whl
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CARGO_INCREMENTAL: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Restore native Rust dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target/release/build
+            src-tauri/target/release/deps
+            src-tauri/target/release/.fingerprint
+            src-tauri/target/release/incremental
+          key: truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-
+      - name: Prepare native runtime and public dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -vV | grep -Fx 'host: ${{ matrix.triple }}-apple-darwin'
+          npm ci
+          mkdir -p resources src-tauri/icons
+          python3 scripts/prepare_icon.py
+          fetch() {
+            curl --proto '=https' -fsSL --retry 4 "$1" -o "$2"
+            echo "$3  $2" | shasum -a 256 -c -
+          }
+          fetch 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-${{ matrix.triple }}-apple-darwin-install_only_stripped.tar.gz' "$RUNNER_TEMP/python.tar.gz" '${{ matrix.python_sha }}'
+          tar -xzf "$RUNNER_TEMP/python.tar.gz" -C resources
+          fetch 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_${{ matrix.cli }}.zip' "$RUNNER_TEMP/gh.zip" '${{ matrix.gh_sha }}'
+          unzip -p "$RUNNER_TEMP/gh.zip" '*/bin/gh' > "$RUNNER_TEMP/gh"
+          unzip -p "$RUNNER_TEMP/gh.zip" '*/LICENSE' > src-tauri/icons/gh-LICENSE.txt
+          chmod 755 "$RUNNER_TEMP/gh"
+          codesign --force --sign - "$RUNNER_TEMP/gh"
+          echo "TRUTH_MAC_GH_SHA256=$(shasum -a 256 "$RUNNER_TEMP/gh" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+          # Pin the first-use download. The encoder is not redistributed in the DMG.
+          fetch '${{ matrix.wheel_url }}' "$RUNNER_TEMP/video.whl" '${{ matrix.wheel_sha }}'
+          digest=$(unzip -p "$RUNNER_TEMP/video.whl" 'imageio_ffmpeg/binaries/ffmpeg-*' | shasum -a 256 | cut -d ' ' -f1)
+          echo "TRUTH_MAC_FFMPEG_SHA256=$digest" >> "$GITHUB_ENV"
+      - name: Build native app
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
+          npm run tauri build -- --ci --bundles app -- --locked
+      - name: Prepare grading resources and component notices
+        shell: bash
+        run: |
+          set -euo pipefail
+          resources/python/bin/python3.13 -I -B web/setup_linux.py --bundle-macos
+          resources/python/bin/python3.13 -I -B scripts/public_notices.py --macos
+      - name: Create architecture-specific disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          image="Truth-Benchmark-$version-macos-${{ matrix.arch }}.dmg"
+          folder="$RUNNER_TEMP/installer"
+          app="$folder/Truth Benchmark.app"
+          mkdir -p "$folder"
+          ditto "src-tauri/target/release/bundle/macos/Truth Benchmark.app" "$app"
+          ditto resources "$app/Contents/Resources/resources"
+          mkdir -p "$app/Contents/Resources/bin"
+          install -m 755 "$RUNNER_TEMP/gh" "$app/Contents/Resources/bin/gh"
+          # Preserve signatures of nested native dependencies.
+          codesign --force --sign - "$app"
+          ln -s /Applications "$folder/Applications"
+          hdiutil create -format UDZO -fs HFS+ -volname "Truth Benchmark" -srcfolder "$folder" "$image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-${{ matrix.arch }}
+          path: Truth-Benchmark-*-macos-${{ matrix.arch }}.dmg
+          compression-level: 0
+          if-no-files-found: error

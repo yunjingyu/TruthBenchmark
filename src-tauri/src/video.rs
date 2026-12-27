@@ -1,8 +1,9 @@
 //! One-shot, dialog-authorized MP4 export. No shell or file access commands are exposed.
+#[cfg(not(target_os = "macos"))]
 use sha2::{Digest, Sha256};
+#[cfg(not(target_os = "macos"))]
+use std::{fs::File, io::Read};
 use std::{
-    fs::File,
-    io::Read,
     path::PathBuf,
     process::Stdio,
     sync::Mutex,
@@ -16,8 +17,15 @@ use tokio::{
 use uuid::Uuid;
 
 #[cfg(target_os="linux")]const FFMPEG_SHA256:&str="e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99";
-#[cfg(not(target_os="linux"))]
+#[cfg(windows)]
 const FFMPEG_SHA256: &str = "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec";
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+const FFMPEG_SHA256: &str = env!("TRUTH_MAC_FFMPEG_SHA256");
+#[cfg(all(target_os = "macos", debug_assertions))]
+const FFMPEG_SHA256: &str = match option_env!("TRUTH_MAC_FFMPEG_SHA256") {
+    Some(hash) => hash,
+    None => "",
+};
 const DEFAULT_FRAMES: usize = 1200;
 
 #[derive(Default)]
@@ -62,7 +70,10 @@ pub fn approve_path(app: &AppHandle, path: PathBuf) -> Result<(), String> {
 fn pinned_encoder(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(target_os="linux")]
     return Ok(app.app_local_data_dir()?.join("video/ffmpeg"));
-#[cfg(not(target_os="linux"))]
+#[cfg(target_os="macos")]
+    return Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?
+        .join("video").join(std::env::consts::ARCH).join("ffmpeg"));
+#[cfg(windows)]
     if crate::bootstrap::public(app) {
         Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?
             .join("video").join("ffmpeg.exe"))
@@ -103,8 +114,13 @@ pub async fn prepare_encoder(app: AppHandle) -> Result<(), String> {
     if !crate::bootstrap::public(&app) { return Err("Public build only".into()); }
     let _guard = INSTALLING.try_lock().map_err(|_| "Encoder setup already in progress")?;
     let path = pinned_encoder(&app)?;
-    let home = crate::resource(&app, "bootstrap");
-    let mut cmd = Command::new(home.join("python.exe"));
+    #[cfg(windows)]
+    let (home, python) = (crate::resource(&app, "bootstrap"), crate::resource(&app, "bootstrap/python.exe"));
+    #[cfg(target_os = "macos")]
+    let (home, python) = (crate::resource(&app, "scripts"), crate::resource(&app, crate::bootstrap::MAC_PYTHON));
+    let mut cmd = Command::new(python);
+    #[cfg(target_os = "macos")]
+    cmd.env("TRUTH_MAC_FFMPEG_SHA256", FFMPEG_SHA256);
     cmd.current_dir(&home).args(["-I","-B","-X","utf8","-u","prepare_video.py","--public"])
         .arg(path.parent().ok_or("Invalid encoder folder")?)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -121,6 +137,11 @@ pub async fn prepare_encoder(app: AppHandle) -> Result<(), String> {
     }).await.map_err(|e|e.to_string())?
 }
 
+#[cfg(target_os = "macos")]
+fn verify_encoder(path: PathBuf) -> Result<PathBuf, String> {
+    crate::mac_tool(path, FFMPEG_SHA256)
+}
+#[cfg(not(target_os = "macos"))]
 fn verify_encoder(path: PathBuf) -> Result<PathBuf, String> {
     // Private installs pin the bundled encoder. A corrupt bundle must never be
     // silently replaced by something from PATH. Public installs may omit it.
@@ -286,7 +307,9 @@ pub fn open_video_folder(state: State<'_, VideoState>, path: String) -> Result<(
         .and_then(|p| p.parent()).filter(|p| p.is_dir()).ok_or("Export folder unavailable")?;
 #[cfg(target_os="linux")]
     let explorer = crate::linux_host::tool("xdg-open")?;
-#[cfg(not(target_os="linux"))]
+#[cfg(target_os = "macos")]
+    let explorer = PathBuf::from("/usr/bin/open");
+#[cfg(windows)]
     let explorer = PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows unavailable")?).join("explorer.exe");
     std::process::Command::new(explorer).arg(folder).spawn().map_err(|e| e.to_string())?;
     Ok(())

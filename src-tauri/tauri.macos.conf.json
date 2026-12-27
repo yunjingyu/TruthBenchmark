@@ -1,0 +1,12 @@
+{
+  "productName": "Truth Benchmark",
+  "bundle": {
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "resources": null,
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": false
+    }
+  }
+}

@@ -5,7 +5,13 @@ import {dialog,esc,icon,mark,t,$} from './ui'
 import {refreshUpdates} from './updates'
 
 export const linuxHost=!('__TAURI_INTERNALS__' in window)
-export const platformName=linuxHost?'Linux x64':'Windows x64'
+export const macHost=!linuxHost&&/Macintosh|Mac OS X/i.test(navigator.userAgent)
+export let platformName=linuxHost?'Linux x64':macHost?'macOS':'Windows x64'
+if(macHost)void invoke<string>('app_arch').then(arch=>{
+ platformName=arch==='aarch64'?'macOS · Apple Silicon':arch==='x86_64'?'macOS · Intel':'macOS'
+ const label=document.querySelector('#platformName')
+ if(label)label.textContent=platformName
+}).catch(()=>{})
 export const footer=()=>'<button id="updateBadge" class="tiny" hidden></button><button id="aboutApp" class="tiny bare">'+esc(product.copyright)+' · v'+esc(version)+' · '+t('업데이트','Updates')+' '+icon('BookOpen',14)+'</button>'
 
 export function aboutApp(){
@@ -29,7 +35,7 @@ export function aboutApp(){
  }
  void invoke<boolean>('public_build').then(pub=>{
    edition.textContent=(pub?'Public':'Local')+' · '+platformName
-   data.textContent=linuxHost?'$XDG_DATA_HOME/io.bairedon.truthbench.public':'%LOCALAPPDATA%\\io.bairedon.truthbench'+(pub?'.public':'')
+   data.textContent=linuxHost?'$XDG_DATA_HOME/io.bairedon.truthbench.public':(macHost?'~/Library/Application Support/io.bairedon.truthbench':'%LOCALAPPDATA%\\io.bairedon.truthbench')+(pub?'.public':'')
  })
  notices.closest('details')!.ontoggle=()=>{
   if(notices.textContent)return

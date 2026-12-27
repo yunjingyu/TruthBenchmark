@@ -12,7 +12,7 @@ import hashlib
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    ".gitattributes",
+    ".gitattributes", ".github/workflows/public-macos.yml", "src-tauri/tauri.macos.conf.json",
     "src-tauri/src/challenge.json",
     "linux/Cargo.toml", "linux/Cargo.lock", "vite.linux.ts", "scripts/package_linux.py", "docs/linux.md", "build-linux.sh",
     "src/community/arena.png", "README.ko.md", "assets/truth-dark.svg", "assets/truth-light.svg", "assets/truth-200.svg",

@@ -28,8 +28,8 @@ struct Installation {
 }
 impl Installation {
     fn of(app: &AppHandle) -> Res<Self> {
-        if !cfg!(any(target_os="windows",target_os="linux")) {
-            return Err("Windows build only".into());
+        if !cfg!(any(target_os="windows",target_os="linux",target_os="macos")) {
+            return Err("Unsupported update platform".into());
         }
         let exe = std::env::current_exe().map_err(err)?;
         if cfg!(windows) && exe.file_name().and_then(|x| x.to_str()) != Some("truth-benchmark.exe") {
@@ -61,12 +61,13 @@ impl Installation {
             Ok(None)
         }
     }
+    fn download_name(&self) -> &'static str {
+        if cfg!(target_os="macos") { "Truth-Benchmark.dmg" }
+        else if self.portable { "portable.zip" }
+        else { "setup.exe" }
+    }
     fn file(&self) -> PathBuf {
-        self.cache.join(if self.portable {
-            "portable.zip"
-        } else {
-            "setup.exe"
-        })
+        self.cache.join(self.download_name())
     }
     fn verified(&self) -> Res<Option<Feed>> {
         let marker = self.cache.join("ready.json");
@@ -126,7 +127,7 @@ pub async fn check_update(app: AppHandle) -> Res<Option<Value>> {
     let ins = Installation::of(&app)?;
     ready_to_install(&app)?;
     let raw = fetch(
-        format!("{}/releases/latest/download/{}", feed::repo()?,if cfg!(target_os="linux"){"latest-linux.json"}else{"latest.json"}),
+        format!("{}/releases/latest/download/{}", feed::repo()?,feed::manifest()),
         16384,
     )
     .await?;
@@ -149,14 +150,7 @@ pub async fn download_update(app: AppHandle, version: String) -> Res<()> {
     let asset = f.asset(ins.portable);
     let bytes = fetch(f.url(ins.portable)?, asset.bytes).await?;
     asset.verify(&bytes)?;
-    ins.write(
-        if ins.portable {
-            "portable.zip"
-        } else {
-            "setup.exe"
-        },
-        &bytes,
-    )?;
+    ins.write(ins.download_name(), &bytes)?;
     ins.write("ready.json", &raw)
 }
 #[cfg_attr(not(target_os="linux"),tauri::command)]
@@ -179,11 +173,7 @@ pub async fn update_result(app: AppHandle) -> Res<Option<Value>> {
             "candidate.json",
             "ready.json",
             "apply-update.ps1",
-            if ins.portable {
-                "portable.zip"
-            } else {
-                "setup.exe"
-            },
+            ins.download_name(),
         ] {
             let _ = fs::remove_file(ins.cache.join(name));
         }
@@ -216,7 +206,17 @@ pub async fn install_update(app: AppHandle, version: String, on_exit: Option<boo
         crate::linux_host::restart(exe,on_exit.unwrap_or(false));
         Ok(())
     }
-#[cfg(not(target_os="linux"))]
+#[cfg(target_os="macos")]
+    {
+        if on_exit.unwrap_or(false) { return Err("Open the disk image from Updates".into()); }
+        ready_to_install(&app)?;
+        // LaunchServices mounts the verified DMG. Finder handles Applications permissions.
+        let status = tokio::process::Command::new("/usr/bin/open").arg(ins.file()).status().await.map_err(err)?;
+        if !status.success() { return Err("Could not open the macOS disk image".into()); }
+        app.exit(0);
+        Ok(())
+    }
+#[cfg(windows)]
     {let personal = !crate::bootstrap::public(&app);
     if personal {
         for rel in ["pack/truth200.json.gz", "pack/truth200.sha256", "grader/python.exe",

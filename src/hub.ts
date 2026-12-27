@@ -195,7 +195,7 @@ export class Hub {
     <select id="order" aria-label="${t('정렬','Order')}"><option value="date">${t('최근 변경순','Recently updated')}</option><option value="name">${t('이름순','Name')}</option></select></div></div>
     <div class="hubGrid columnTitle"><span>${t('프로젝트 이름','Project name')}</span><span>${t('평가 모드','Mode')}</span><span>${t('진행률','Progress')}</span><span>${t('마지막 변경','Last updated')}</span><span class="worldColumn">${t('월드 랭킹','World rank')}</span><span></span></div>
     <div id="rows"></div></section></main>
-   <footer class="appFoot"><span>${icon('MonitorPlay',15)} ${platformName}</span><span>${this.packs.filter(x=>!x.parent).length} ${t('문제집','packs')}</span>${footer()}</footer>`
+   <footer class="appFoot"><span>${icon('MonitorPlay',15)} <span id="platformName">${platformName}</span></span><span>${this.packs.filter(x=>!x.parent).length} ${t('문제집','packs')}</span>${footer()}</footer>`
   $('#hubSettings').onclick=()=>communitySettings(this.runs())
   $('#hubGuide').onclick=()=>guide()
   $('#hubPerf').onclick=this.onPerf

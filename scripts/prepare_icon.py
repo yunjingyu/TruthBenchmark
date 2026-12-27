@@ -1,6 +1,7 @@
 """Draw the Truth Benchmark Windows icon without third-party packages."""
 from pathlib import Path
 import math
+import sys
 import struct
 import zlib
 
@@ -18,13 +19,27 @@ def icon(root: Path = ROOT):
                 return [(72,206,255,255),(51,224,179,255),(183,233,117,255)][j]
         return (20,26,32,255) if inside(x,y,0,0,128,128,29) else (0,0,0,0)
     images=[]
-    for n in (16,24,32,48,64,128,256):
+    macos = sys.platform == "darwin"
+    for n in ((16,32,64,128,256,512,1024) if macos else (16,24,32,48,64,128,256)):
         row=bytearray()
         for j in range(n):
             row.append(0)
             for i in range(n):
                 row.extend(pixel((i+.5)*128/n,(j+.5)*128/n))
         images.append((n,b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',n,n,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(bytes(row)))+chunk(b'IEND',b'')))
+    if macos:
+        import subprocess
+        folder = root / "src-tauri/icons"
+        iconset = folder / "icon.iconset"
+        iconset.mkdir(parents=True, exist_ok=True)
+        sizes = dict(images)
+        for edge in (16,32,128,256,512):
+            for scale in (1,2):
+                suffix = '@2x' if scale == 2 else ''
+                (iconset / f'icon_{edge}x{edge}{suffix}.png').write_bytes(sizes[edge*scale])
+        (folder / "icon.png").write_bytes(sizes[512])
+        subprocess.run(["iconutil", "-c", "icns", "-o", str(folder / "icon.icns"), str(iconset)], check=True)
+        return
     header=struct.pack('<HHH',0,1,len(images));offset=6+16*len(images)
     for n,data in images:
         header+=struct.pack('<BBBBHHII',n%256,n%256,0,0,1,32,len(data),offset);offset+=len(data)

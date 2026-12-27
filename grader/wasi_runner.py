@@ -8,6 +8,9 @@ import sys
 from tempfile import TemporaryDirectory
 
 def load_runtime():
+    if sys.platform == "darwin":
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform != "win32":
         import wasmtime
         return wasmtime

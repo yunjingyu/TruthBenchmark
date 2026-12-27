@@ -6,6 +6,7 @@ import {$,icon,modal,t,ko,esc,dialog} from './ui'
 type Release={version:string;bytes:number}
 type Result={version:string;ok:boolean;message:string}
 type Task='check'|'download'|'install'
+const mac=/Mac/.test(navigator.platform)
 const day=86_400_000,retry=1_800_000
 const pref='truth-updates-auto',lastKey='truth-updates-last',retryKey='truth-updates-retry'
 let hub:Hub|undefined
@@ -65,8 +66,10 @@ function paint(){
  check.disabled=!!task||loading||!home()
  check.innerHTML=icon('RefreshCw',14)+(failed?t('다시 확인','Retry check'):t('업데이트 확인','Check for updates'))
  apply.hidden=!target;apply.disabled=check.disabled
- apply.textContent=ready?t('지금 설치 후 재시작','Install and restart'):failed?t('다시 다운로드','Retry download'):t('다운로드','Download')
- $('#autoNote').textContent=onClose
+ apply.textContent=ready?(mac?t('앱 종료 후 DMG 열기','Quit and open DMG'):t('지금 설치 후 재시작','Install and restart')):failed?t('다시 다운로드','Retry download'):t('다운로드','Download')
+ $('#autoNote').textContent=mac
+  ?t('하루 한 번 확인해 내려받습니다. 설치할 때 DMG의 앱을 응용 프로그램 폴더로 드래그하세요.','Check and download daily. To install, drag the app from the disk image to Applications.')
+  :onClose
   ?t('하루 한 번 확인해 미리 내려받고, 프로젝트 홈에서 앱을 종료할 때 설치합니다.','Check daily, download in advance, and install when you quit from Projects.')
   :t('하루 한 번 확인해 미리 내려받습니다.','Check daily and download in advance.')
  const error=$('#updateError')
@@ -151,13 +154,13 @@ async function initialize(){
   retryAt=Number(localStorage.getItem(retryKey))||0
   paint()
   try{
-   await getCurrentWindow().onCloseRequested(event=>{
+   if(!mac)await getCurrentWindow().onCloseRequested(event=>{
     if(task==='install'){event.preventDefault();return}
     if(!auto||task||!ready||!target||failedInstall?.version===target.version||!home())return
     event.preventDefault()
     return install(true)
    })
-   onClose=true
+   onClose=!mac
   }catch(e){exitError=t('종료 시 자동 설치를 사용할 수 없습니다.','Install on exit unavailable.')+' '+String(e)}
   const result=await invoke<Result|null>('update_result')
   if(result&&!result.ok)failedInstall=result

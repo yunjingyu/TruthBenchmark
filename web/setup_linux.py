@@ -1,4 +1,7 @@
-"""First-run Truth 200 preparation, Linux edition.
+"""Truth 200 preparation for Linux and the native macOS app.
+
+macOS packages the native interpreter, dependencies and WASI guest at
+build time. First launch only assembles the public pack in app data.
 
 Port of scripts/bootstrap.py + scripts/prepare_grader.py for Linux hosts.
 Differences from the Windows build, all forced by the platform:
@@ -151,6 +154,30 @@ def install_lm_eval_subset(py, sp):
                        n.count("/") == 3 and n.endswith(".py"))
                    or ".dist-info/licenses/" in n]
         archive.extractall(sp, members=members)
+
+
+def bundle_macos():
+    # Work only inside the release's standalone CPython, never a system prefix.
+    resources = REPO / "resources"
+    prefix = resources / "python"
+    if (sys.version_info[:2] != (3, 13) or sys.implementation.name != "cpython" or
+            Path(sys.prefix).resolve() != prefix or
+            Path(sys.executable).resolve() != prefix / "bin" / "python3.13"):
+        raise RuntimeError("Run with resources/python/bin/python3.13 from the macOS standalone distribution")
+    sp = prefix / "lib/python3.13/site-packages"
+    if sp.resolve() != sp:
+        raise RuntimeError("Unexpected site-packages path")
+    subprocess.run([sys.executable, "-I", "-B", "-m", "pip", "--isolated",
+                    "install", "--no-deps", "--no-compile", "--only-binary=duckdb,regex,wasmtime",
+                    *PACKAGES, "duckdb==1.4.3"], check=True)
+    install_lm_eval_subset(sys.executable, sp)
+    ensure_grader(resources)
+    for name in ("web/setup_linux.py", "scripts/topics.json", "scripts/lcb-index.json",
+                 "scripts/setup_ca.py", "scripts/cacert.pem", "scripts/prepare_video.py",
+                 "grader/fetch_gpqa.py", "grader/fetch_lcb.py"):
+        target = resources / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / name, target)
 
 
 def stage1(root, original):
@@ -328,16 +355,25 @@ def stage2(root, original):
     from fetch_gpqa import fetch_gpqa
     from fetch_lcb import fetch_lcb
     data = assemble(root, original, fetch_gpqa, fetch_lcb)
-    ensure_grader(root)
+    if sys.platform != "darwin":
+        ensure_grader(root)
     save(root / "truth200.json.gz", gzip.compress(data, 5, mtime=0))
     report(7, "Truth 200")
 
 
 def main():
+    if sys.platform == "darwin":
+        sys.path.insert(0, str(SCRIPTS))
+        from setup_ca import verified_bundle
+        if not {"SSL_CERT_DIR", "SSL_CERT_FILE"}.intersection(os.environ):
+            os.environ["SSL_CERT_FILE"] = str(verified_bundle(SCRIPTS))
+        if sys.argv[1:] == ["--bundle-macos"]:
+            bundle_macos()
+            return
     root = Path(sys.argv[1]).resolve()
     root.mkdir(parents=True, exist_ok=True)
     original = Path(sys.argv[2]) if len(sys.argv) > 2 else None
-    if os.environ.get("TB_SETUP_STAGE") == "2":
+    if sys.platform == "darwin" or os.environ.get("TB_SETUP_STAGE") == "2":
         stage2(root, original)
     else:
         stage1(root, original)
@@ -347,5 +383,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
+        if sys.argv[1:] == ["--bundle-macos"]:
+            raise
         report(-1, f"{type(exc).__name__}: {str(exc)[:350]}")
         sys.exit(1)

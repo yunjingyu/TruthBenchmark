@@ -2,6 +2,7 @@
 import json
 import sys
 import hashlib
+import platform
 from pathlib import Path
 import subprocess
 
@@ -19,12 +20,43 @@ def notices(package: Path):
 
 def main():
     linux = sys.argv[1:] == ["--linux"]
-    if linux:
-        root = ROOT / "dist-linux"
+    macos = sys.argv[1:] == ["--macos"]
+    if linux or macos:
+        root = ROOT / ("dist-linux" if linux else "resources")
         sections = [(ROOT / name).read_text(encoding="utf-8") for name in ("LICENSE", "NOTICE.txt")]
+        if macos:
+            macos_sections(root, sections)
     else:
         root, sections = windows_sections()
-    collect(root, sections, linux)
+    collect(root, sections, linux, macos)
+
+
+def macos_sections(root, sections):
+    prefix = root / "python"
+    if sys.platform != "darwin" or Path(sys.prefix).resolve() != prefix:
+        raise RuntimeError("Generate macOS notices with the bundled Python interpreter")
+    stdlib = prefix / "lib/python3.13"
+    site = stdlib / "site-packages"
+    assets = ROOT / "src-tauri/icons"
+    entries = [
+        ("GitHub CLI 2.108.0 · https://github.com/cli/cli/releases/tag/v2.108.0", assets / "gh-LICENSE.txt"),
+        ("Mozilla public CA certificates (MPL 2.0) · resources/scripts/cacert.pem\n"
+         "https://curl.se/ca/cacert-2026-12-03.pem", ROOT / "scripts/upstream-notices/mozilla-mpl-2.0.txt"),
+        ("CPython WASI 3.13.17 · https://github.com/brettcannon/cpython-wasi-build", root / "grader/wasi/LICENSE"),
+        ("NLTK punkt_tab · https://github.com/nltk/nltk_data", root / "grader/nltk_data/tokenizers/punkt_tab/README"),
+    ]
+    python_notices = [*notices(prefix), *notices(stdlib)]
+    if not python_notices:
+        raise RuntimeError("Missing standalone CPython license")
+    entries.extend((f"CPython {platform.python_version()} · {path.relative_to(prefix)}", path)
+                   for path in python_notices)
+    for dist in sorted(site.glob("*.dist-info")):
+        entries.extend((f"Python · {dist.stem} · {path.relative_to(dist)}", path) for path in notices(dist))
+    for title, path in entries:
+        body = path.read_text(encoding="utf-8-sig", errors="replace").strip()
+        if not body:
+            raise RuntimeError(f"Empty notice: {path.name}")
+        sections.append("\n\n" + "=" * 72 + "\n" + title + "\n" + body)
 
 
 def windows_sections():
@@ -44,7 +76,7 @@ def windows_sections():
     return root, sections
 
 
-def collect(root, sections, linux):
+def collect(root, sections, linux, macos):
     missing = []
 
     def include_notice(title, source):
@@ -55,7 +87,7 @@ def collect(root, sections, linux):
             missing.append(f"{title}\nExpected {source.name}")
 
     upstream = ROOT / "scripts" / "upstream-notices"
-    for title, filename in () if linux else (
+    for title, filename in () if linux or macos else (
         ("Mozilla public CA certificates (MPL 2.0), converted to PEM by curl.\n"
          "Unmodified source: https://curl.se/ca/cacert-2026-12-03.pem\n"
          "Included as resources/bootstrap/cacert.pem.", "mozilla-mpl-2.0.txt"),
@@ -85,9 +117,11 @@ def collect(root, sections, linux):
         folder = ROOT / "node_modules" / name
         info = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
         add(f"{name} {info['version']}  {info.get('license', '')}\nhttps://www.npmjs.com/package/{name}", folder)
+    target = "x86_64-unknown-linux-gnu" if linux else "x86_64-pc-windows-msvc"
+    if macos:
+        target = {"arm64": "aarch64", "x86_64": "x86_64"}[platform.machine()] + "-apple-darwin"
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--format-version", "1", "--locked",
-        "--filter-platform", "x86_64-unknown-linux-gnu" if linux else "x86_64-pc-windows-msvc"
+        "cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target
     ], cwd=ROOT / ("linux" if linux else "src-tauri")))
     for pkg in metadata["packages"]:
         if pkg["source"]:

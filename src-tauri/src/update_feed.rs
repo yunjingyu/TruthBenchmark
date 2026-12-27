@@ -70,6 +70,17 @@ fn version_parts(v: &str) -> Result<[u32; 3], String> {
     }
     Ok(out)
 }
+pub fn platform() -> &'static str {
+    if cfg!(target_os="linux") { "linux-x64" }
+    else if cfg!(all(target_os="macos",target_arch="aarch64")) { "macos-arm64" }
+    else if cfg!(all(target_os="macos",target_arch="x86_64")) { "macos-x64" }
+    else { "windows-x64" }
+}
+pub fn manifest() -> String {
+    if cfg!(target_os="macos") { format!("latest-{}.json", platform()) }
+    else if cfg!(target_os="linux") { "latest-linux.json".into() }
+    else { "latest.json".into() }
+}
 impl Feed {
     pub fn parse(raw: &[u8]) -> Result<Self, String> {
         if raw.len() > 16384 {
@@ -88,7 +99,7 @@ impl Feed {
             .map_err(|_| "Release signature verification failed")?;
         let f: Feed = serde_json::from_slice(&data).map_err(|_| "Invalid signed release")?;
         if f.format != 1
-            || f.platform != (if cfg!(target_os="linux"){"linux-x64"}else{"windows-x64"})
+            || f.platform != platform()
             || format!("https://github.com/{}", f.repository) != repo()?
         {
             return Err("Wrong release target".into());
@@ -115,6 +126,7 @@ impl Feed {
         }
     }
     pub fn filename(&self, portable: bool) -> String {
+        if cfg!(target_os="macos"){return format!("Truth-Benchmark-{}-{}.dmg",self.version,platform())}
         if cfg!(target_os="linux"){return format!("Truth-Benchmark-{}-linux-x64",self.version)}
         format!(
             "Truth-Benchmark-{}-windows-x64-{}",
