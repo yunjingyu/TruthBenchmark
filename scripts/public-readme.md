@@ -7,13 +7,14 @@
 
 <p align="center">
   <strong>Compare model answers, accuracy and token usage on the same questions.</strong><br>
-  <sub>Windows x64 + Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>macOS (Apple Silicon / Intel) · Windows x64 · Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
 </p>
 
 <p align="center">
   <a href="README.ko.md">한국어</a> &nbsp;·&nbsp;
   <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
   <a href="#install">One-line install</a> &nbsp;·&nbsp;
+  <a href="#macos"><strong>macOS</strong></a> &nbsp;·&nbsp;
   <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">Video export</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a> &nbsp;·&nbsp;
@@ -28,6 +29,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.6.0
+
+Truth Benchmark now runs natively on Apple Silicon and Intel Macs. Each disk image includes a matching Python grader. The app can find local model servers and display unified memory on Apple Silicon.
+
 ## 1.5.18
 
 See the three latest patch notes in your app language at startup. Once dismissed, they reappear only when the notes change. Truth Performance keeps settings open when selecting a model and lets you save them without starting a run. Help, Rankings, Settings and language controls are now available on its home screen. New projects and rankings default to Truth Challenge 150.
@@ -35,10 +40,6 @@ See the three latest patch notes in your app language at startup. Once dismissed
 ## 1.5.17
 
 Final answer sharing is now preselected for new Truth 200 and Truth Challenge 150 ranking submissions. You can opt out before publishing. Existing preferences and submissions are unchanged. Reasoning traces and GPQA answers remain excluded.
-
-## 1.5.16
-
-Fixed a LiveCodeBench grader error that rejected valid three-argument calls to Python’s built-in pow(). Thanks to @DFveloper for reporting [#5](https://github.com/yunjingyu/TruthBenchmark/issues/5).
 
 [Older release notes](https://github.com/yunjingyu/TruthBenchmark/releases)
 
@@ -52,9 +53,17 @@ Repeatedly reconsidering a correct solution can keep users waiting. Overthinking
 
 ## Install
 
+### macOS
+
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-x64.dmg)
+
+Requires macOS 12 or later. Check the chip or processor in **About This Mac**, open the matching DMG and drag Truth Benchmark to Applications. These builds use ad hoc signatures and have no Apple notarization. macOS may block the first launch.
+
+First launch requires internet access to prepare Truth 200. Python is included. The MP4 encoder downloads with permission on first use. Updates are checked and verified in the app. Open the new disk image to install the update.
+
 **[Linux x64 · installation](docs/linux.md)**
 
-Thanks to [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux) for the Linux port. Both platforms run and grade benchmarks with the same Rust engine.
+Thanks to [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux) for the Linux port. All platforms use the same benchmark and grading rules.
 
 ### Windows x64
 

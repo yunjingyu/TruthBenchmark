@@ -22,6 +22,10 @@
 - 최초 준비 시 GitHub와 PyPI 등에서 [WASI Python](https://github.com/brettcannon/cpython-wasi-build/releases/tag/v3.13.17), Wasmtime, IFEval 채점 모듈, NLTK 영어 문장 분리 자료를 받습니다. 원본 AIME를 읽을 때 DuckDB도 받습니다. [다운로드 버전과 해시](../scripts/prepare_grader.py) · [문제집 구성](../scripts/bootstrap.py)
 - 공개판은 MP4 저장용 FFmpeg를 포함하지 않습니다. 사용자가 앱에서 원본을 선택해 받거나 PATH의 libx264 지원 FFmpeg를 사용합니다. [설치 및 출시 준비](release.md) 개인판에는 FFmpeg와 과거 기록이 들어갈 수 있습니다. 개인판을 배포하려면 문항과 채점 자료의 허용 범위 외에 [GPLv3 제6조](https://www.gnu.org/licenses/gpl-3.0.html#section6)에 따른 정확한 FFmpeg 빌드의 대응 소스 제공도 검토해야 합니다.
 
+## macOS 공개판 · 1.6.0
+
+아키텍처별 DMG에는 [CPython standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215), [GitHub CLI](https://github.com/cli/cli/releases/tag/v2.108.0), Python 채점 의존성과 WASI 게스트가 포함됩니다. 라이선스 고지는 앱의 구성 요소 안내와 앱 번들의 `Contents/Resources/resources/THIRD-PARTY-NOTICES.txt`에서 볼 수 있습니다. Truth 200은 첫 실행 시 준비하며, MP4 인코더는 사용자 요청으로 설치합니다.
+
 ## Windows 최초 설치와 인증서 검증 (1.5.4)
 
 공개판의 설치용 Python은 Windows 기본 인증서와 함께 [curl이 배포하는 Mozilla CA 묶음](https://curl.se/docs/caextract.html)을 사용합니다. 2026-12-03판의 원본은 [cacert.pem](../scripts/cacert.pem)입니다. 패키징할 때와 최초 설치에서 사용하기 전에 [고정한 SHA-256](../scripts/setup_ca.py)과 비교합니다. 버전 갱신 시 curl이 게시한 해당 날짜의 해시를 확인하고 원본, 해시, 배포 고지를 함께 갱신합니다.

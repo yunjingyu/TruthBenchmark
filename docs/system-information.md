@@ -38,6 +38,8 @@
 ## 기기에서 확인하는 정보와 공개하지 않는 정보
 
 - 앱은 선택한 OpenAI 호환 서버가 제공하는 모델 정보와 실행 요청 설정을 사용합니다. 지원되는 로컬 서버에서는 해당 포트의 서버 프로세스와 실행 옵션, GPU 사용 관계 및 장비 정보를 대조할 수 있습니다. 사용자가 지정한 공개 프로필이 적용될 수 있습니다. 원격 서버의 장비를 클라이언트 PC 사양으로 추정하지 않습니다. 요청값이 서버가 실제 적용한 값과 다를 수 있습니다.
+- macOS에서는 로컬 모델 서버를 확인할 때 같은 사용자 계정의 수신 포트와 해당 프로세스를 대조합니다. Apple Silicon은 통합 메모리로 표시합니다. 원격 모델 서버에 접속한 Mac의 장비 정보는 원격 서버의 사양으로 자동 등록하지 않습니다.
+
 - 프로세스 ID, GPU UUID, 포트, 실행 인수와 파일 경로는 장비 연결이나 파일 확인에 로컬에서 쓰일 수 있습니다. **이 값의 원문, 서버 주소, API 키, 로그인 토큰, 모델 파일 내용, 문제 프롬프트, 분리된 추론 원문은 랭킹 제출 항목에서 제외합니다.** 해시는 파일이나 답변의 일치 여부를 대조하는 값이며 익명성을 보장하지 않습니다.
 - 랭킹을 위해 주소록, 브라우저 방문 기록, 개인 문서 내용이나 기기 일련번호를 요구하지 않습니다. 비공개 설정은 랭킹 전송 범위에 적용되며 기기 안의 측정 기록은 유지됩니다.
 - 모델 별칭이나 공개 프로필에 실명·내부 프로젝트명 등을 넣지 마세요. 서버가 최종 답변에 민감한 정보나 추론을 섞을 수 있습니다. 안전하게 공개할 수 없는 답변은 공유하지 마세요.
@@ -77,6 +79,8 @@ Starting with 1.5.9, new benchmarks save detected environment details with the r
 | System details | GPU count and model, VRAM, driver, CPU, RAM capacity and rate, OS, CUDA, engine name and version, build, executable size and hash, KV cache, context, slots and draft settings |
 | Results | Per-attempt verdicts, accuracy, completion status, answer hashes, token counts including reasoning tokens, progress samples, timings, throughput, cache and draft statistics, performance task metrics and character counts |
 | Optional text | Final answers are private by default. Explicit sharing may include eligible benchmark answers and replay data. Truth 200 GPQA answers, separate reasoning text and Performance chat text are excluded. Check for sensitive text mixed into final answers or model aliases. |
+
+On macOS, local discovery checks listeners and server processes owned by the current user. Apple Silicon is shown with unified memory. The app does not automatically attribute the client Mac’s hardware to a remote model server.
 
 The app uses OpenAI-compatible server metadata, the request settings and, when applicable, a matching local inference process or a user-provided profile. Requested options may differ from effective server settings. The app does not substitute client hardware for a remote server. Process IDs, GPU UUIDs, ports, command lines and paths can be used locally for matching. The ranking payload excludes these raw values, server addresses, credentials, model file contents, question prompts and separate reasoning text. Hashes do not guarantee anonymity. Contacts, browsing history, personal documents and device serial numbers are not required for rankings. Inference requests, downloads, updates and GitHub sign-in are separate network activities.
 

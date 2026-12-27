@@ -46,6 +46,7 @@ fn resource(app: &AppHandle, rel: &str) -> PathBuf {
         .join(concat!("runtime-", env!("CARGO_PKG_VERSION")))
         .join(rel)
 }
+fn app_arch() -> Result<&'static str, String> { Ok(std::env::consts::ARCH) }
 fn startup_options() -> Vec<String> {
     std::env::args().skip(1).collect()
 }

@@ -1,3 +1,9 @@
+# macOS 네이티브 빌드 · 1.6.0
+
+[Native macOS packages](../.github/workflows/public-macos.yml)를 수동 실행하면 Apple Silicon과 Intel에서 각각 해당 CPU용 앱을 빌드합니다. 공개 저장소의 소스, 고정된 CPython 3.13 배포본, GitHub CLI, Python 채점 의존성을 사용합니다. Tauri 앱을 만든 뒤 채점 리소스와 실행 권한을 보존해 넣고 임시 서명한 다음 DMG를 생성합니다. 각 작업의 산출물은 `macos-arm64`와 `macos-x64`입니다.
+
+릴리스 담당자는 Windows 서명 패키지와 동일한 버전의 DMG 각각에 `python scripts/package_linux.py <DMG> <배포폴더>`를 실행합니다. 이 단계가 CPU별 업데이트 정보에 게시자 서명을 추가합니다. Apple Developer ID 서명과 공증은 별도 절차입니다.
+
 # Windows x64 빌드 · 1.3.3
 
 공개판은 저장소 루트에서 PowerShell로 다음 명령을 실행합니다.

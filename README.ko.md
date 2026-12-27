@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>같은 문항에서 모델별 정답과 토큰 사용량을 비교하세요.</strong><br>
-  <sub>Windows x64 + Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>macOS (Apple Silicon / Intel) · Windows x64 · Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
 </p>
 
 <p align="center">
@@ -16,6 +16,7 @@
   <a href="#설치">한 줄 설치</a> &nbsp;·&nbsp;
   <a href="#월드-벤치마크-랭킹">랭킹</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">비교 보드</a> &nbsp;·&nbsp;
+  <a href="#macos"><strong>macOS</strong></a> &nbsp;·&nbsp;
   <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">영상 저장</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">기여</a> &nbsp;·&nbsp;
@@ -33,6 +34,10 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.6.0
+
+Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두 설치 파일에 각각 맞는 Python 채점기를 포함했습니다. Mac에서 로컬 모델 서버를 찾고 Apple Silicon의 통합 메모리를 표시합니다.
+
 ## 1.5.18
 
 시작할 때 최신 패치 노트 3건을 앱 언어로 표시합니다. 한 번 닫으면 내용이 바뀔 때만 다시 보입니다. Truth Performance에서 모델을 선택해도 측정 설정이 열린 상태로 유지되며, 측정 없이 설정을 저장할 수 있습니다. 홈에 도움말·랭킹·설정·언어 버튼을 추가했습니다. 새 프로젝트와 랭킹의 기본 문제집은 Truth Challenge 150입니다.
@@ -40,10 +45,6 @@
 ## 1.5.17
 
 Truth 200과 Truth Challenge 150에서 처음 랭킹을 등록할 때 최종 답변 공개가 기본 선택됩니다. 등록 전에 해제할 수 있습니다. 기존 공개 범위는 유지하며 추론 원문과 GPQA 답변은 제외합니다.
-
-## 1.5.16
-
-LiveCodeBench 채점기가 Python 기본 pow()를 덮어써 정상적인 세 인자 호출을 실행 오류로 판정하던 문제를 수정했습니다. [#5](https://github.com/yunjingyu/TruthBenchmark/issues/5) 제보에 감사드립니다.
 
 [이전 버전 패치 노트](https://github.com/yunjingyu/TruthBenchmark/releases)
 
@@ -65,9 +66,17 @@ LiveCodeBench 채점기가 Python 기본 pow()를 덮어써 정상적인 세 인
 
 ## 설치
 
+### macOS
+
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-x64.dmg)
+
+macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확인해 DMG를 고르세요. 디스크 이미지를 열고 Truth Benchmark를 응용 프로그램 폴더에 드래그하세요. 이 빌드는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다. 처음 열 때 macOS가 실행을 제한할 수 있습니다.
+
+첫 실행 시 인터넷으로 Truth 200을 준비합니다. Python은 포함되어 있으며 MP4 인코더는 처음 사용할 때 동의하면 내려받습니다. 앱에서 새 버전을 확인하고 검증한 뒤 DMG를 열어 설치할 수 있습니다.
+
 **[Linux x64 · 설치와 실행](docs/linux.md)**
 
-Linux 이식에 기여해 주신 [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux)님께 감사드립니다. 두 운영체제에서 같은 Rust 엔진으로 실행하고 채점합니다.
+Linux 이식에 기여해 주신 [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux)님께 감사드립니다. 모든 운영체제에 같은 평가 및 채점 기준을 적용합니다.
 
 ### Windows x64
 

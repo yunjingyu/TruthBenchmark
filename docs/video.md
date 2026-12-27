@@ -19,6 +19,10 @@ The animation interpolates reported token counts. Playback time is independent o
 
 Preview works without FFmpeg. A build that omits the bundled encoder looks for `ffmpeg.exe` in absolute directories on the user's `PATH`. Install a trusted [FFmpeg build](https://ffmpeg.org/download.html) with libx264 support, add the directory containing `ffmpeg.exe` to `PATH` and restart Truth Benchmark. A bundled executable always takes priority. If it fails its integrity check, repair that installation before exporting.
 
+## Native macOS packages
+
+Select **Get FFmpeg** on first use. The app downloads the pinned imageio-ffmpeg wheel for Apple Silicon or Intel, checks the archive, license and executable, and stores the encoder under the app data directory for that CPU. Later exports reuse the verified file. The disk image does not include FFmpeg.
+
 ## Public Windows x64 package
 
 If the encoder is missing, choose **Get FFmpeg** in the video window. The public edition downloads the pinned wheel from PyPI and the license from the FFmpeg repository. It checks the archive, executable and license against pinned hashes. The encoder stays under the public app data directory in `video`. A system FFmpeg on PATH with libx264 also works. Saving reports each finished file's size in decimal MB.
