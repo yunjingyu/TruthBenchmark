@@ -44,7 +44,8 @@ jobs:
           node-version: "22"
           cache: npm
       - name: Restore native Rust dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: rust-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry
@@ -78,18 +79,29 @@ jobs:
           fetch '${{ matrix.wheel_url }}' "$RUNNER_TEMP/video.whl" '${{ matrix.wheel_sha }}'
           digest=$(unzip -p "$RUNNER_TEMP/video.whl" 'imageio_ffmpeg/binaries/ffmpeg-*' | shasum -a 256 | cut -d ' ' -f1)
           echo "TRUTH_MAC_FFMPEG_SHA256=$digest" >> "$GITHUB_ENV"
-      - name: Build native app
-        shell: bash
-        run: |
-          set -euo pipefail
-          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
-          npm run tauri build -- --ci --bundles app -- --locked
       - name: Prepare grading resources and component notices
         shell: bash
         run: |
           set -euo pipefail
           resources/python/bin/python3.13 -I -B web/setup_linux.py --bundle-macos
           resources/python/bin/python3.13 -I -B scripts/public_notices.py --macos
+      - name: Build native app
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
+          npm run tauri build -- --ci --bundles app -- --locked
+      - name: Cache the native build before disk image packaging
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry
+            src-tauri/target/release/build
+            src-tauri/target/release/deps
+            src-tauri/target/release/.fingerprint
+            src-tauri/target/release/incremental
       - name: Create architecture-specific disk image
         shell: bash
         run: |

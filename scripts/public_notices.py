@@ -107,6 +107,17 @@ def collect(root, sections, linux, macos):
             # These three crates share a workspace license; use the matching release.
             if key == "webview2-com-sys-0.39.1":
                 key = "webview2-com-0.39.1"
+            # The locked releases share the objc2 workspace MIT grant. The
+            # individual crate archives omit the repository license file.
+            if macos and key in {
+                "block2-0.6.2", "dispatch2-0.3.1", "objc2-0.6.5",
+                "objc2-encode-4.1.0", "objc2-exception-helper-0.1.1",
+                "objc2-app-kit-0.3.2", "objc2-core-foundation-0.3.2",
+                "objc2-core-graphics-0.3.2", "objc2-foundation-0.3.2",
+                "objc2-io-surface-0.3.2", "objc2-quartz-core-0.3.2",
+                "objc2-web-kit-0.3.2",
+            }:
+                key = "objc2-MIT"
             include_notice(title, upstream / (key + ".txt"))
         for path in paths:
             sections.append(path.relative_to(directory).as_posix() + "\n" +
