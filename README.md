@@ -35,6 +35,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.6.1
+
+Fixed a stall at “Checking GitHub…” when GitHub CLI copied the one-time code to the clipboard. The app now displays the code and opens the GitHub sign-in page whether or not automatic copying succeeds.
+
 ## 1.6.0
 
 Truth Benchmark now runs natively on Apple Silicon and Intel Macs. Each disk image includes a matching Python grader. The app can find local model servers and display unified memory on Apple Silicon.
@@ -42,10 +46,6 @@ Truth Benchmark now runs natively on Apple Silicon and Intel Macs. Each disk ima
 ## 1.5.18
 
 See the three latest patch notes in your app language at startup. Once dismissed, they reappear only when the notes change. Truth Performance keeps settings open when selecting a model and lets you save them without starting a run. Help, Rankings, Settings and language controls are now available on its home screen. New projects and rankings default to Truth Challenge 150.
-
-## 1.5.17
-
-Final answer sharing is now preselected for new Truth 200 and Truth Challenge 150 ranking submissions. You can opt out before publishing. Existing preferences and submissions are unchanged. Reasoning traces and GPQA answers remain excluded.
 
 [Older release notes](https://github.com/yunjingyu/TruthBenchmark/releases)
 
@@ -69,7 +69,7 @@ Repeatedly reconsidering a correct solution can keep users waiting. Overthinking
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.0/Truth-Benchmark-1.6.0-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.1/Truth-Benchmark-1.6.1-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.1/Truth-Benchmark-1.6.1-macos-x64.dmg)
 
 Requires macOS 12 or later. Check the chip or processor in **About This Mac**, open the matching DMG and drag Truth Benchmark to Applications. These builds use ad hoc signatures and have no Apple notarization. macOS may block the first launch.
 

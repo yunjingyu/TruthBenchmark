@@ -268,8 +268,13 @@ async fn account(path: &Path) -> Option<String> {
     account_info(std::str::from_utf8(&output.stdout).ok()?)
 }
 fn device_code(line: &str) -> Option<&str> {
-    let (_, raw) = line.split_once("one-time code:")?;
-    let code = raw.trim();
+    // gh prints only the parenthesized form when clipboard copy succeeds.
+    let code = if let Some((_, raw)) = line.split_once("one-time code:") {
+        raw.trim()
+    } else {
+        let (_, raw) = line.trim_end().split_once("One-time code (")?;
+        raw.strip_suffix(") copied to clipboard")?
+    };
     (code.len() == 9
         && code.bytes().enumerate().all(|(i, b)| {
             if i == 4 {
@@ -345,8 +350,16 @@ mod tests {
             device_code("! First copy your one-time code: ABCD-23EF\r"),
             Some("ABCD-23EF")
         );
+        assert_eq!(
+            device_code("! One-time code (ABCD-23EF) copied to clipboard\r"),
+            Some("ABCD-23EF")
+        );
         for line in [
             "debug: ABCD-23EF",
+            "! One-time code (ABCD-23EF) copied to clipboard trailing",
+            "! One-time code (ABCD-23EF)",
+            "! One-time code (ABCD-23ef) copied to clipboard",
+            "! One-time code (ABCD-23EF extra) copied to clipboard",
             "one-time code: ABCD-23EF trailing",
             "one-time code: https://example.com",
             "one-time code: abcde",
