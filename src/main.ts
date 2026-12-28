@@ -85,6 +85,8 @@ function inferenceSummary(run:Run){
  const rows=[
   ...inferenceFields(s,env,t,entry),
   ...(env?environmentFields(env,t).filter(([,v]:any[])=>v!=null):[]),
+  ...(run.environment?.upstreamVersion?[[t('기반 엔진','Based on'),'Basalt '+run.environment.upstreamVersion]]:[]),
+  ...(run.environment?.releaseId?[[t('엔진 배포본','Engine release'),run.environment.releaseId]]:[]),
   [t('최대 토큰','Max tokens'),x.max_completion_tokens??s.max_tokens],
   [t('기본 시드','Base seed'),x.seed===null||x.seed===false?t('생략','Omitted'):s.seed],
   ['Temperature',s.temperature],['Top P',s.top_p],['Top K',x.top_k??fallback],['Min P',x.min_p??fallback]
@@ -220,5 +222,3 @@ async function init(){
 }
 window.onunhandledrejection=e=>toast(e.reason)
 init().catch(e=>{$('#app').innerHTML='<main class="empty">'+mark+'<h2>Truth Benchmark</h2><p>'+esc(e)+'</p></main>'})
-  ...(run.environment?.upstreamVersion?[[t('기반 엔진','Based on'),'Basalt '+run.environment.upstreamVersion]]:[]),
-  ...(run.environment?.releaseId?[[t('엔진 배포본','Engine release'),run.environment.releaseId]]:[]),
