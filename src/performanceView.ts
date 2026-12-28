@@ -1,6 +1,6 @@
 import {lengthGauge} from './lengthGauge'
 import {esc as h,icon,t,ko} from './ui'
-import {rate,summary,title,mean,Result,Reply,Row,settings,tasks} from './performanceRun'
+import {rate,summary,title,mean,Result,Reply,Row,settings,tasks,isPrefill,promptProgress} from './performanceRun'
 import './performance.css'
 
 const num=(n?:number,d=1)=>n!=null&&Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—'
@@ -8,6 +8,7 @@ const pct=(n:number)=>Math.min(100,Math.max(0,n*100))+'%'
 const bar=(v:number)=>'<i class="pfbar"><i style="width:'+pct(v)+'"></i></i>'
 const join=(items:any[])=>items.filter(x=>x!=null&&x!=='').map(h).join(' &nbsp;·&nbsp; ')
 export const row=(r:Result,k:string)=>r.rows.find(x=>x.key===k)
+export const engineLabel=(r:Result)=>[r.profile.engine,r.profile.version].filter(Boolean).join(' ')
 export function spark(a?:Reply){
  const arr=(a?.trace||[]).filter(x=>x.speed!=null&&x.speed>0)
  if(arr.length<2)return '<div class="pfmissing">'+t('속도 표본 대기','No speed samples')+'</div>'
@@ -18,12 +19,9 @@ export function spark(a?:Reply){
 function head(r:Result){
  const p=r.profile,w=p.hardware||{},m=p.system?.memory?.[0],ram=w.ram||p.ram
  const gpu=w.gpu?.replace(/NVIDIA GeForce |NVIDIA /g,'')
- const unified=gpu?.endsWith(' · Unified memory')
- const graphics=unified?gpu.split(' · ')[0]:gpu?.replace(' · Shared memory',' · '+t('공유 메모리','Shared memory'))
  const cpu=(w.cpu||p.cpu)?.replace(/AMD |Intel\(R\) | \d+-Core Processor.*/g,'')
- const memory=ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB'
  return '<div class="pfmodel"><strong>'+h(p.name&&p.name!=='Unnamed model'?p.name:r.label||r.model)+'</strong><b>'+h(!p.name||p.name==='Unnamed model'||r.label===p.name?'':r.label)+'</b><small>'+join([p.quant,p.bpw&&num(+p.bpw,2)+' bpw',p.sizeBytes&&num(p.sizeBytes/1e9,2)+' GB'])+'</small><span></span><button data-pf="configure">'+icon('Settings2')+t('실행 설정','Settings')+'</button><em>'+h(r.state==='running'?t('측정 중','Running')+' '+title(r.rows.at(-1)?.key||'conv'):r.state==='done'?t('측정 완료','Complete'):t('일부 완료','Partial'))+'</em></div>'+
- '<div class="pfenv">'+join([graphics||(!r.local?t('원격 서버','Remote server'):null),graphics===cpu?null:cpu,m?.speed&&(({34:'DDR5',26:'DDR4'} as Record<number,string>)[m.type]||'RAM')+'-'+m.speed,unified?[t('통합 메모리','Unified memory'),memory].filter(Boolean).join(' '):memory,w.os||p.os,p.engine,p.version,p.draft,p.kv&&p.kv+' KV',p.context&&p.context+' ctx'])+'</div>'
+ '<div class="pfenv">'+join([gpu||(!r.local?t('원격 서버','Remote server'):null),cpu,m?.speed&&(({34:'DDR5',26:'DDR4'} as Record<number,string>)[m.type]||'RAM')+'-'+m.speed,ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',w.os||p.os,engineLabel(r),p.upstreamVersion?'Basalt '+p.upstreamVersion:null,p.releaseId,p.draft,p.kv&&p.kv+' KV',p.context&&p.context+' ctx'])+'</div>'
 }
 const active=(r:Result)=>r.rows.find(x=>!x.done)
 function chat(r:Result){
@@ -46,10 +44,12 @@ function acceptance(x?:Row){
  return !x?.done||x.error||a==null||!n||a<0||a>n?'—':num(100*a/n,2)+'%'
 }
 // Live estimates belong to the chart only. Keep saved throughput based on wall time.
-function chartRate(x?:Row){
+export function chartRate(x?:Row){
+ if(x&&!x.done&&x.key==='sustain')return x.answers.at(-1)?.decode_tps
  if(!x||x.done||!/^c\d+$/.test(x.key))return rate(x)
- if(x.answers.length!==Number(x.key.slice(1))||x.answers.some(a=>a.decode_tps==null))return
- return x.answers.reduce((sum,a)=>sum+a.decode_tps!,0)
+ const pending=x.answers.filter(a=>a.end==null)
+ if(x.answers.length!==Number(x.key.slice(1))||!pending.length||pending.some(a=>a.decode_tps==null))return
+ return pending.reduce((sum,a)=>sum+a.decode_tps!,0)
 }
 function charts(r:Result){
  const display=groups(r).map((ks,i)=>i===0?ks:Array.from(new Set([...ks,...(i===1?['p16','p32','p64','p128']:['c1','c2','c4','c8'])])).sort((a,b)=>+a.slice(1)-+b.slice(1)))
@@ -66,17 +66,26 @@ function charts(r:Result){
   }).join('')+'</div></section>'
  }).join('')+'</div>'
 }
-export function single(r:Result){
+export function single(r:Result,measuring=false){
  const s=summary(r),x=active(r)
- const live=x&&x.key in tasks?rate(x):undefined
- const v=live??s.avg
- const hi=Math.max(1,s.peak||0,...r.rows.filter(y=>y.key in tasks).map(y=>rate(y)||0),v||0)
- const cfg=row(r,'chat')?.config||x?.config||r.rows[0]?.config||settings('conv',r.plan),z=cfg.extra||{}
+ const live=x&&(measuring||x.key in tasks)?x:undefined
+ const prefill=live&&isPrefill(live.key)
+ const progress=prefill&&live.answers.length?promptProgress.get(live.answers[0]):undefined
+ const v=live?chartRate(live):s.avg
+ const hi=prefill?Math.max(1,...r.rows.filter(y=>isPrefill(y.key)).map(y=>rate(y)||0)):
+  Math.max(1,s.peak||0,...r.rows.filter(y=>y.key in tasks).map(y=>rate(y)||0),v||0)
+ const label=!live?t('평균 디코드','Mean decode'):prefill?t('실시간 프리필','Live prefill')+' · '+title(live.key)+(progress==null?'':' · '+num(100*progress,0)+'%'):
+  /^c\d+$/.test(live.key)?t('실시간 합산 디코드','Live total decode'):t('실시간 디코드','Live decode')
+ const waiting=measuring&&live&&v==null&&progress==null
+ const meter=waiting?'<i class="pfbar pfwaiting" style="--phase:-'+(performance.now()%1400)+'ms"><i></i></i>':bar(progress??((v||0)/hi))
+ const current=x??row(r,'chat')??r.rows[0]
+ const task=current?.key??r.plan.keys[0]??'conv'
+ const cfg=current?.config??settings(task,r.plan),z=cfg.extra||{}
  const keys=r.plan.keys
  const panel=keys.includes('chat')?chat(r):''
- return head(r)+'<section class="pfhero"><div><b>'+(x&&x.key in tasks?t('실시간 디코드','Live decode'):t('평균 디코드','Mean decode'))+'</b><strong>'+num(v)+' <small>tok/s</small></strong>'+bar((v||0)/hi)+'</div>'+
+ return head(r)+'<section class="pfhero"><div><b>'+label+'</b><strong>'+num(v)+' <small>tok/s</small></strong>'+meter+'</div>'+
  [[t('최고 3초','Peak 3s'),num(s.peak),'tok/s'],[t('첫 토큰','TTFT'),num(s.first,0),'ms'],[t('생성 토큰','Tokens'),num(s.total,0),'']].map(([l,n,u])=>'<div><b>'+l+'</b><strong>'+n+'</strong><small>'+u+'</small></div>').join('')+'</section>'+
- panel+charts(r)+'<section class="pffoot">'+h(r.profile.draft||'')+' '+t('초안 수락률','Draft acceptance')+'' +keys.filter(k=>k in tasks).map(k=>'<small>'+title(k)+' <b>'+acceptance(row(r,k))+'</b></small>').join('')+'<span></span><small>'+join([keys.includes('chat')?'Real Chat':null,'T '+cfg.temperature,'Top-P '+cfg.top_p,z.top_k!=null?'Top-K '+z.top_k:null,z.min_p!=null?'Min-P '+z.min_p:null,'Seed '+cfg.seed,r.plan.custom?t('사용자 설정','Custom'):null])+'</small></section>'
+ panel+charts(r)+'<section class="pffoot">'+h(r.profile.draft||'')+' '+t('초안 수락률','Draft acceptance')+'' +keys.filter(k=>k in tasks).map(k=>'<small>'+title(k)+' <b>'+acceptance(row(r,k))+'</b></small>').join('')+'<span></span><small>'+join([task==='chat'?'Real Chat':title(task),'T '+cfg.temperature,'Top-P '+cfg.top_p,z.top_k!=null?'Top-K '+z.top_k:null,z.min_p!=null?'Min-P '+z.min_p:null,z.reasoning_effort?t('추론 ','Effort ')+z.reasoning_effort:null,'Seed '+cfg.seed,r.plan.custom?t('사용자 설정','Custom'):null])+'</small></section>'
 }
 
 export function compare(rs:Result[],tab:number){
@@ -88,7 +97,7 @@ export function compare(rs:Result[],tab:number){
  return '<div class="pfmodel"><strong>'+t('결과 비교','Compare results')+'</strong><span></span><button data-pf="back">'+t('단일 보기','Single model')+'</button></div>'+
  '<section class="pfcompare">'+rs.map((r,i)=>{
   const s=ss[i]
-  return '<div style="--tone:'+palette[i]+'"><button data-record="'+i+'">'+names[i]+'<small>'+h(r.profile.engine)+' · '+new Date(r.created).toLocaleDateString()+'</small></button><div>'+t('평균 디코드','Mean decode')+'　<b>'+num(s.avg)+' tok/s</b>'+bar((s.avg||0)/max)+'</div><div>'+t('최고 3초','Peak 3s')+'<strong>'+num(s.peak)+'</strong></div><div>TTFT<strong>'+num(s.first,0)+' ms</strong></div><div>'+h(r.profile.draft||'')+'</div></div>'
+  return '<div style="--tone:'+palette[i]+'"><button data-record="'+i+'">'+names[i]+'<small>'+h(engineLabel(r))+' · '+new Date(r.created).toLocaleDateString()+'</small></button><div>'+t('평균 디코드','Mean decode')+'　<b>'+num(s.avg)+' tok/s</b>'+bar((s.avg||0)/max)+'</div><div>'+t('최고 3초','Peak 3s')+'<strong>'+num(s.peak)+'</strong></div><div>TTFT<strong>'+num(s.first,0)+' ms</strong></div><div>'+h(r.profile.draft||'')+'</div></div>'
  }).join('')+'</section><section class="pftable"><div class="pftabs">'+headers.map((l,i)=>'<button class="'+(tab===i?'on':'')+'" data-tab="'+i+'">'+l+'</button>').join('')+'</div>'+
  '<div class="pfgrid" style="--n:'+rs.length+'"><b>tok/s'+(tab===0?' · '+t('수락률','Acceptance'):'')+'</b>'+names.join('')+
  (tab===3?['chat','conv','struct','prose'].filter(k=>rs.some(r=>row(r,k))):keys).map(k=>{

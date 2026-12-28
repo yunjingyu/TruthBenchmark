@@ -69,3 +69,12 @@
 .endpointFields>summary{cursor:pointer;color:#9dc1d4;font-weight:600}
 .endpointFields[open]{display:grid;gap:10px}
 .endpointFields input{max-width:100%}
+#pfSaved[hidden]{display:none}
+#pfSaved,#pfSaved>div,.pfAddressList{min-width:0}
+#pfSaved>div{display:grid;gap:8px}
+.pfAddressList{display:grid;max-height:24vh;overflow:auto;border:1px solid #394551;border-radius:8px}
+.pfAddressList>div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:3px 12px}
+.pfAddressList>div+div{border-top:1px solid #303b44}
+.pfAddressList button.bare{display:block;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.pfAddressList small{color:#aabacc}
+#pfSaved [role=status]:empty{display:none}

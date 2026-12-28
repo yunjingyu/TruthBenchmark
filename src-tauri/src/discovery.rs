@@ -80,9 +80,13 @@ fn context(p: &mut Value, n: &Value) {
         p["context"] = json!(len.to_string())
     }
 }
+fn ogre_version(s: &str) -> bool {
+    s.len() <= 40 && s.strip_prefix('K').is_some_and(|v|
+        v.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+}
 fn version(p: &mut Value, s: &str) {
     let s = s.trim();
-    if s.len() <= 40
+    if ogre_version(s) || s.len() <= 40
         && s.bytes().any(|b| b.is_ascii_digit())
         && s.bytes()
             .all(|b| b.is_ascii_digit() || b"b.BvV-+".contains(&b))
@@ -150,7 +154,7 @@ fn matching<'a>(data: &'a Value, model: &str) -> (Option<&'a Value>, usize) {
 }
 pub(crate) fn model_context(entry: &Value) -> Option<u64> {
     // Prefer the running server's window to architectural maxima.
-    ["/default_generation_settings/n_ctx", "/loaded_context_length", "/n_ctx", "/max_model_len", "/context_length",
+    ["/inference/context_length", "/default_generation_settings/n_ctx", "/loaded_context_length", "/n_ctx", "/max_model_len", "/context_length",
      "/context_window", "/meta/n_ctx", "/meta/context_length", "/max_context_length",
      "/max_context", "/max_position_embeddings"].iter()
         .filter_map(|key| entry.pointer(key))
@@ -185,7 +189,7 @@ fn api_profile(model: &str, entry: &Value) -> Value {
     };
     let engine = identify(&reported);
     p["engine"] = json!(if engine == "Unknown" { identify(&owner) } else { engine });
-    if let Some(v)=first(entry,&["/basalt/version","/engine_version","/engine/version","/meta/engine_version"]){version(&mut p,v)}
+    if let Some(v)=first(entry,&["/engine_version","/engine/version","/meta/engine_version","/basalt/version"]){version(&mut p,v)}
     if let Some(n)=uint(&entry["total_slots"]).filter(|n|*n>0&&*n<=65536){p["slots"]=json!(n)}
     set_kv(&mut p,entry["cache_type_k"].as_str(),entry["cache_type_v"].as_str());
     if let Some(n) = model_context(entry) {
@@ -570,7 +574,17 @@ fn cli_profile(p: &mut Value, a: &Value) {
             "-md",
         ],
     );
-    let t = match method.as_deref() {
+    let fallback = if flag(a, &["--mtp"]).is_some_and(|v| matches!(v, "1" | "on" | "true")) {
+        "MTP"
+    } else if draft.is_some() {
+        "Draft model"
+    } else if (engine.starts_with("ogre") || engine.starts_with("basalt")) && spec.is_some() {
+        "Spec"
+    } else { "" };
+    draft_profile(p, method.as_deref(), spec, fallback);
+}
+fn draft_profile(p:&mut Value, method:Option<&str>, spec:Option<u32>, fallback:&str) {
+    let t = match method {
         _ if spec == Some(0) => "Off",
         Some("dmtp") => "DMTP",
         Some("mtp" | "draft-mtp") => "MTP",
@@ -579,14 +593,7 @@ fn cli_profile(p: &mut Value, a: &Value) {
         Some("rit-mtp" | "rit_mtp") => "RiT-MTP",
         Some("none") => "Off",
         Some("ngram" | "ngram-map-k" | "ngram-mod") => "N-gram",
-        _ if flag(a, &["--mtp"]).is_some_and(|v| matches!(v, "1" | "on" | "true")) => "MTP",
-        _ if draft.is_some() => "Draft model",
-        _ if engine.starts_with("ogre") || engine.starts_with("basalt") => match spec {
-            Some(0) => "Off",
-            Some(_) => "Spec",
-            _ => "",
-        },
-        _ => "",
+        _ => fallback,
     };
     if !t.is_empty() {
         p["draft"] = json!(match spec {
@@ -594,6 +601,75 @@ fn cli_profile(p: &mut Value, a: &Value) {
             _ => t.to_string(),
         })
     }
+}
+// Only model-scoped fields may override listener/process metadata. Never
+// forward the server's JSON, device ids, launch flags or claimed file hashes.
+fn equipment_name(v:&Value)->Option<&str>{
+    let s=v.as_str()?.trim();
+    let lower=s.to_ascii_lowercase();
+    (!s.is_empty() && s.len()<=110 &&
+        s.chars().all(|c|c.is_alphanumeric()||" ().,_+-®™".contains(c)) &&
+        !["bearer ","sk-","ghp_","gho_","ghu_","ghs_","ghr_","github_pat_","hf_","api_key"]
+            .iter().any(|k|lower.contains(k))).then_some(s)
+}
+fn assigned_gpus(hw:&Value, inference:&Value)->Option<String>{
+    let ids=inference["gpu_ids"].as_array()?;
+    let cards=hw["gpus"].as_array()?;
+    let driver=hw["driver"].as_str().filter(|v|!v.is_empty()&&v.len()<=32&&
+        v.bytes().all(|b|b.is_ascii_digit()||b==b'.'));
+    let mut names=Vec::new();
+    for (i,id) in ids.iter().enumerate(){
+        if !id.is_u64()||ids[..i].contains(id){return None}
+        let mut matches=cards.iter().filter(|g|g["index"]==*id);
+        let card=matches.next()?;
+        if matches.next().is_some(){return None}
+        let mut name=equipment_name(&card["name"])?.to_owned();
+        if let Some(bytes)=uint(&card["vram_bytes"]).filter(|v|*v>=1048576){
+            name.push_str(&format!(" · {} MiB",bytes/1048576));
+        }else if driver.is_some(){name.push_str(" · —")}
+        if let Some(d)=driver{name.push_str(&format!(" · {d}"))}
+        names.push(name);
+    }
+    if names.is_empty(){return None}
+    let joined=names.join(" + ");
+    Some(if joined.len()>160{format!("{} GPUs",names.len())}else{joined})
+}
+fn server_profile(p:&mut Value, entry:&Value, model:&str){
+    let build=&entry["build"];
+    if build["name"]!="Basalt Ogre" && entry["engine"]!="Basalt Ogre" {return}
+    let inf=&entry["inference"];
+    if inf["model"].as_str().is_some_and(|id|id!=model){return}
+    p["engine"]=json!("Basalt Ogre");
+    let product=first(entry,&["/engine_version","/build/version"]).filter(|s|ogre_version(s));
+    if let Some(v)=product{p["version"]=json!(v)}
+    else if build["name"]=="Basalt Ogre"{p.as_object_mut().unwrap().remove("version");}
+    if let Some(v)=build["upstream_version"].as_str().filter(|s|s.len()<=40&&
+        s.split('.').all(|n|!n.is_empty()&&n.bytes().all(|x|x.is_ascii_digit()))){
+        p["upstreamVersion"]=json!(v);
+    }
+    if let Some(id)=build["release"].as_str().filter(|s|s.len()==16&&s.bytes().all(|b|b.is_ascii_hexdigit())){
+        p["releaseId"]=json!(id);
+    }
+    if inf["model"]!=model{return}
+    let hw=&entry["hardware"];
+    for k in ["cpu","os"]{
+        if p["hardware"][k].is_null(){
+            if let Some(v)=equipment_name(&hw[k]){p["hardware"][k]=json!(v)}
+        }
+    }
+    if p["hardware"]["ram"].is_null(){
+        if let Some(n)=uint(&hw["ram_bytes"]){p["hardware"]["ram"]=json!(n)}
+    }
+    if let Some(gpu)=assigned_gpus(hw,inf){p["hardware"]["gpu"]=json!(gpu)}
+    if let Some(n)=uint(&inf["slots"]).filter(|n|*n<=65536){p["slots"]=json!(n)}
+    context(p,&inf["context_length"]);
+    if let Some(v)=inf["kv"].as_str().and_then(kv){p["kv"]=json!(v)}
+    if p["quant"].is_null(){
+        if let Some(v)=equipment_name(&inf["quantization"]).filter(|v|v.len()<=32){p["quant"]=json!(v)}
+    }
+    let method=inf["drafter"].as_str().map(str::to_ascii_lowercase);
+    let spec=inf["spec"].as_u64().filter(|n|*n<=65536).map(|n|n as u32);
+    draft_profile(p,method.as_deref(),spec,if spec.is_some(){"Spec"}else{""});
 }
 fn hardware(host: &Value, app: &Value, entry: &Value) -> Option<Value> {
     let pid = app["pid"].as_u64()?.to_string();
@@ -777,8 +853,8 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
     let mut p = api_profile(&model, hit.unwrap_or(&Value::Null));
     p["capture"]=json!(if hit.is_some() {"server"}else{"missing"});
     defaults(&mut p, hit.unwrap_or(&Value::Null), &Value::Null);
+    let mut props = Value::Null;
     if let Some(host) = host.filter(|_| hit.is_some() || count == 0) {
-        let mut props = Value::Null;
         if endpoint.path() == "/v1/models"
             && host["apps"].as_array().is_some_and(|apps| {
                 apps.iter().any(|a| {
@@ -854,6 +930,13 @@ async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:b
                 }
             }
         }
+    }
+    // The named props response can be fresher than the model list during load.
+    if props["model_alias"]==model && props["inference"]["model"]==model && props["engine"]=="Basalt Ogre" {
+        if p["capture"]=="missing"{p["capture"]=json!("server")}
+        server_profile(&mut p,&props,&model)
+    }else if let Some(entry)=hit {
+        server_profile(&mut p,entry,&model)
     }
     if fingerprint && !community::enabled() {
         return Err("Sharing disabled".into());

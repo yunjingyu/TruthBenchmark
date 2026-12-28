@@ -54,7 +54,9 @@ jobs:
             src-tauri/target/release/.fingerprint
             src-tauri/target/release/incremental
           key: truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-
+          restore-keys: |
+            truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-
+            truth-${{ matrix.host }}-6b037174e6e8d1d629aa43e3992111cbe895315ad3b93ca09dc9e2d3714a496f-
       - name: Prepare native runtime and public dependencies
         shell: bash
         run: |

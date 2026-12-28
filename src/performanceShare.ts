@@ -2,7 +2,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
 import {signIn,connectedAccount,privateSystem} from './community'
 import {modelPlaces} from './community/rank.mjs'
-import {Result,good,rate,summary,settings,tasks,menu,removePerformance} from './performanceRun'
+import {Result,good,rate,summary,recordedSettings,tasks,menu,removePerformance} from './performanceRun'
 
 type Public=Record<string,any>
 type Entry={id:string,number:number,row:Public,created?:string}
@@ -11,18 +11,19 @@ function describe(r:Result){
  const p=r.profile,w=p.hardware||{},m=p.system?.memory?.[0],ram=w.ram||p.ram
  const label=(v:any)=>typeof v==='string'&&v.trim()&&v.length<=110&&!/[\x00-\x1f<>\\/:@\u202a-\u202e\u2066-\u2069]|bearer |sk-|gh[pousr]_/i.test(v)?v.trim():'—'
  const s=summary(r),base=['conv','struct','prose'].every(k=>good(r.rows.find(x=>x.key===k)))
- const gpu=label(w.gpu).split(' · ')
+ const gpus=typeof w.gpu==='string'?w.gpu.split(' + ').map((v:string)=>v.split(' · ')):[]
+ const driver=[...new Set(gpus.map((g:string[])=>g[2]).filter(Boolean))]
  const row:Public={suite:r.suite,date:new Date(r.created).toLocaleDateString('sv-SE'),seed:r.plan.seed,
   model:label(p.name&&p.name!=='Unnamed model'?p.name:r.model),quant:label(p.quant),
   bpw:p.bpw?Number(Number(p.bpw).toFixed(2)):null,GB:p.sizeBytes?Number((p.sizeBytes/1e9).toFixed(2)):null,
-  gpu:label(gpu.slice(0,2).join(' · ')),driver:label(gpu[2]),cpu:label(w.cpu||p.cpu),os:label(w.os||p.os),
+  gpu:label(gpus.map((g:string[])=>g.slice(0,2).join(' · ')).join(' + ')),driver:label(driver.join(' + ')),cpu:label(w.cpu||p.cpu),os:label(w.os||p.os),
   ram:label([ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',(m?.speed||w.speed)&&'RAM '+(m?.speed||w.speed)+' MT-s'].filter(Boolean).join(' ')),
   engine:label([p.engine,p.version].filter(Boolean).join(' ')),draft:label(p.draft),kv:label(p.kv),
   context:Number(p.context)||null,slots:Number(p.slots)||null,avg:base?metric(s.avg):null,
   peak:base?metric(s.peak):null,ttft:base&&s.first!=null?Math.round(s.first):null,tokens:base?s.total:null,
   acceptance:{},sampling:{}}
  for(const k of ['conv','struct','prose','chat','prefill','c1']){
-  const c=settings(k==='prefill'?'p4':k,r.plan)
+  const c=recordedSettings(k==='prefill'?'p4':k,r)
   row.sampling[k]=[c.temperature,c.top_p,c.max_tokens,...(k==='chat'&&c.extra?.top_k!=null?[c.extra.top_k]:[])]
  }
  for(const x of r.rows){
@@ -70,7 +71,7 @@ function unavailable(r:Result,v:Public){
  if(r.suite!=='truth-performance-v1'||!Number.isInteger(r.plan.seed)||r.plan.seed<0||r.plan.seed>4294967295||
    (r.plan.custom&&(r.plan.custom.seed!==r.plan.seed||!['default','none','minimal','low','medium','high','xhigh','max'].includes(v.effort)))||r.rows.some(x=>
    !menu.includes(x.key)||x.key==='sustain'||(x.key in tasks&&x.prompt!==tasks[x.key as keyof typeof tasks][2])||
-   JSON.stringify(x.config)!==JSON.stringify(settings(x.key,r.plan))))
+   JSON.stringify(x.config)!==JSON.stringify(recordedSettings(x.key,r))))
   return t('공식 측정 항목과 저장된 실행 설정을 확인하세요.','Check official tasks and recorded settings.')
  if(v.chat!=null&&v.chars<5000)return t('Real Chat 답변이 5,000자 미만입니다.','Real Chat requires at least 5,000 characters.')
  if(r.rows.some(x=>!(v[x.key]>0))||v.avg!=null&&!(v.tokens>0))

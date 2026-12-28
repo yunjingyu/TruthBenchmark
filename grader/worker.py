@@ -93,6 +93,12 @@ def grade_ifeval(item, answer):
     for key, params in zip(ids, item["kwargs"]):
         kwargs = {k: v for k, v in (params or {}).items() if v is not None}
         letter = kwargs.get("letter", "")
+        # Truth 200 #184: the pinned IFEval annotation reverses the prompt's
+        # "at least 6" for o. The separate sentence limit is correctly < 6.
+        if (item.get("id") == "ifeval-1174" and item.get("source") == "google/IFEval"
+                and key == "keywords:letter_frequency" and letter == "o"
+                and kwargs.get("let_frequency") == 6 and kwargs.get("let_relation") == "less than"):
+            kwargs["let_relation"] = "at least"
         if key == "keywords:letter_frequency" and len(letter) == 1 and not letter.isalpha():
             # Upstream 0.4.11 silently substitutes a random ASCII letter for
             # punctuation, including the two explicit symbols in this suite.

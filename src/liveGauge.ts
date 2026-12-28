@@ -1,4 +1,5 @@
-import {tasks,type Result,type Reply} from './performanceRun'
+import {isPrefill,type Result,type Reply} from './performanceRun'
+import {chartRate} from './performanceView'
 
 // Keep presentation state out of saved timings, aggregates and peak measurements.
 export class LiveGauge {
@@ -19,8 +20,9 @@ export class LiveGauge {
  }
  sync(host:HTMLElement,r?:Result){
   const row=r?.rows.at(-1)
-  const a=row?.answers[0]
-  if(!a||!row||row.done||!(row.key in tasks)||r?.state!=='running'||!host.isConnected){this.stop();return}
+  const a=row?.answers.at(-1)
+  if(!a||!row||row.done||isPrefill(row.key)||r?.state!=='running'||!host.isConnected){this.stop();return}
+  const parallel=row.key!=='sustain'&&row.answers.length>1
   if(a!==this.reply){this.stop();this.reply=a}
   const bar=host.querySelector<HTMLElement>('.pfhero .pfbar i')
   const number=host.querySelector('.pfhero strong')?.firstChild
@@ -29,7 +31,13 @@ export class LiveGauge {
   const tick=(now:number)=>{
    if(!host.isConnected||row.done||r.state!=='running'||!bar.isConnected){this.stop();return}
    const pts=a.trace,end=pts.at(-1)
-   if(end&&this.sample!==pts.length){
+   const total=parallel?chartRate(row):undefined
+   if(parallel){
+    if(total!=null&&total!==this.target){
+     this.target=total
+     this.scale=Math.max(this.scale,total*1.15)
+    }
+   }else if(end&&this.sample!==pts.length){
     this.sample=pts.length
     let rate=end.speed
     let newest=pts.length-1
@@ -49,12 +57,19 @@ export class LiveGauge {
    }
    const dt=Math.min(100,Math.max(0,now-this.last))
    this.last=now
-   const next=now-this.changed>1200?0:this.target
-   this.speed+=(next-this.speed)*(1-Math.exp(-dt/175))
-   if(this.scale){
+   const ready=this.scale>0&&(parallel?total!=null:now-this.changed<=1200)
+   const track=bar.parentElement!
+   if(ready){
+    this.speed+=(this.target-this.speed)*(1-Math.exp(-dt/175))
+    track.classList.remove('pfwaiting')
     bar.style.width=(100*this.speed/this.scale)+'%'
     number.nodeValue=this.speed.toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1})+' '
-   }else{bar.style.width='0%';number.nodeValue='— '}
+   }else if(!track.classList.contains('pfwaiting')){
+    bar.style.removeProperty('width')
+    track.style.setProperty('--phase',-(now%1400)+'ms')
+    track.classList.add('pfwaiting')
+    number.nodeValue='— '
+   }
    this.frame=requestAnimationFrame(tick)
   }
   tick(performance.now())

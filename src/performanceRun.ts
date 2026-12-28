@@ -15,7 +15,7 @@ export const title=(k:string)=>{
  return f?t(f[1],f[0]):k==='sustain'?t('지속 성능','Sustained'):k[0]==='p'?k.slice(1)+'K':k.slice(1)+t('개','×')
 }
 export type Endpoint={model:string,label:string,key:string,url:string}
-export type Plan={keys:string[],seed:number,custom?:Settings,minutes:number}
+export type Plan={keys:string[],seed:number,fixedSeed?:boolean,uniformTemperature?:boolean,custom?:Settings,minutes:number}
 export type Point={ms:number,n?:number,speed?:number,chars:number}
 export type Reply={
  text:string,reasoning:string,finish?:string,tokens?:number,prompt_tokens?:number,first_ms?:number,
@@ -42,9 +42,15 @@ function db<T>(mode:IDBTransactionMode,fn:(s:IDBObjectStore)=>IDBRequest<T>){
  })
 }
 export function settings(k:string,p:Plan):Settings{
- const f=tasks[k as keyof typeof tasks]||tasks.conv,prefill=k.startsWith('p')&&k!=='prose'
- if(p.custom)return {...p.custom,max_tokens:prefill?32:p.custom.max_tokens,temperature:prefill?0:p.custom.temperature}
+ const f=tasks[k as keyof typeof tasks]||tasks.conv,prefill=isPrefill(k)
+ if(p.custom)return {...p.custom,max_tokens:prefill?32:p.custom.max_tokens}
  return {max_tokens:prefill?32:f[3],temperature:prefill?0:f[4],seed:p.seed,top_p:k==='chat'?.95:1,extra:{chat_template_kwargs:{enable_thinking:false},...(k==='chat'?{top_k:20}:{})}}
+}
+// Previous runs forced T=0 during prefill. Keep their recorded settings verifiable.
+export function recordedSettings(k:string,r:Result){
+ const cfg=settings(k,r.plan)
+ if(r.plan.custom&&!r.plan.uniformTemperature&&isPrefill(k))cfg.temperature=0
+ return cfg
 }
 function filler(size:number){
  let a=20260910,s=''
@@ -54,7 +60,9 @@ function filler(size:number){
  while(s.length<size)s+=pick()+pick()+pick()+'\t\t'+(random()%65535+1)+'/'+(random()%2?'tcp':'udp')+'\t\t# service '+pick()+'\n'
  return s.slice(0,size)
 }
-const isPrefill=(k:string)=>/^p\d+$/.test(k)
+export const isPrefill=(k:string)=>/^p\d+$/.test(k)
+// Progress belongs to the current request only, never to saved scores or timing samples.
+export const promptProgress=new WeakMap<Reply,number>()
 async function input(k:string,e:Endpoint,r:Result,signal:AbortSignal){
  if(!isPrefill(k))return (tasks[k as keyof typeof tasks]||tasks.conv)[2]
  const target=+k.slice(1)*1024,ctx=Number(r.profile.context)||Infinity
@@ -107,6 +115,13 @@ export function summary(r:Result){
  return {total,avg:total&&seconds?total/seconds:undefined,peak:speeds.length?Math.max(...speeds):undefined,first:n?(times[Math.floor(n/2)]+times[Math.floor((n-1)/2)])/2:undefined}
 }
 export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSignal,draw:(r:Result)=>void){
+ const seed=plan.fixedSeed?plan.seed:crypto.getRandomValues(new Uint32Array(1))[0]
+ plan={...plan,seed,uniformTemperature:true}
+ if(plan.custom){
+  const extra={...plan.custom.extra}
+  delete extra.seed
+  plan.custom={...plan.custom,seed,extra}
+ }
  const r:Result={id:crypto.randomUUID(),project,model:e.model,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
  draw(r)
  signal.throwIfAborted()
@@ -130,6 +145,8 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
      if(closed||signal.aborted)return
      a.text+=d.text||'';a.reasoning+=d.reasoning||'';chars+=Array.from(d.text||'').length
      if(d.live?.source==='slots'&&d.live?.prefill_tps)prefillComplete=true
+     if(d.live?.processed!=null&&d.live.prompt_tokens>0)
+      promptProgress.set(a,d.live.processed/d.live.prompt_tokens)
      const n=d.live?.tokens??d.tokens
      if(n!=null&&n>=(a.tokens??0))a.tokens=n
      a.decode_tps=d.live?.decode_tps??d.decode_tps??a.decode_tps
@@ -145,7 +162,10 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
     const stop=()=>void invoke('cancel_request',{id}).catch(console.error)
     signal.addEventListener('abort',stop,{once:true})
     try{
-     const out=await invoke<Reply>('generate',{config:{...row.config,model:e.model,url:e.url,key:e.key,id},seed:(row.config.seed+i)>>>0,prompt:row.prompt,stream})
+     const config={...row.config,model:e.model,url:e.url,key:e.key,id}
+     if(isPrefill(k)&&local&&profile.engine==='Basalt Ogre'&&config.extra?.stream!==false)
+      config.extra={return_progress:true,...config.extra}
+     const out=await invoke<Reply>('generate',{config,seed:(row.config.seed+i)>>>0,prompt:row.prompt,stream})
      if(!signal.aborted){
       const lastPrefill=a.prefill_tps
       Object.assign(a,out)

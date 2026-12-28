@@ -34,6 +34,10 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.6.2
+
+Linux에서 CPU 스레드가 많을 때 코딩 채점기가 시작되지 않던 문제를 고쳤습니다. Truth 200의 184번은 문자 o가 6회 이상일 때 해당 조건을 통과합니다. 기존 점수는 유지됩니다. Truth Performance는 기본 시드를 무작위로 정하고, 장문 프리필에도 지정한 온도를 적용합니다. 저장된 연결 관리와 실시간 게이지, Ogre K5 장비 정보 표시도 개선했습니다.
+
 ## 1.6.1
 
 GitHub CLI가 일회용 인증 코드를 자동 복사할 때 앱이 ‘GitHub 확인 중’에서 멈추던 문제를 수정했습니다. 자동 복사 여부와 관계없이 앱에 코드를 표시하고 브라우저에서 GitHub 인증 페이지를 엽니다.
@@ -41,10 +45,6 @@ GitHub CLI가 일회용 인증 코드를 자동 복사할 때 앱이 ‘GitHub �
 ## 1.6.0
 
 Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두 설치 파일에 각각 맞는 Python 채점기를 포함했습니다. Mac에서 로컬 모델 서버를 찾고 Apple Silicon의 통합 메모리를 표시합니다.
-
-## 1.5.18
-
-시작할 때 최신 패치 노트 3건을 앱 언어로 표시합니다. 한 번 닫으면 내용이 바뀔 때만 다시 보입니다. Truth Performance에서 모델을 선택해도 측정 설정이 열린 상태로 유지되며, 측정 없이 설정을 저장할 수 있습니다. 홈에 도움말·랭킹·설정·언어 버튼을 추가했습니다. 새 프로젝트와 랭킹의 기본 문제집은 Truth Challenge 150입니다.
 
 [이전 버전 패치 노트](https://github.com/yunjingyu/TruthBenchmark/releases)
 
@@ -68,7 +68,7 @@ Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.1/Truth-Benchmark-1.6.1-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.1/Truth-Benchmark-1.6.1-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-x64.dmg)
 
 macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확인해 DMG를 고르세요. 디스크 이미지를 열고 Truth Benchmark를 응용 프로그램 폴더에 드래그하세요. 이 빌드는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다. 처음 열 때 macOS가 실행을 제한할 수 있습니다.
 

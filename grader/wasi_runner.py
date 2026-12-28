@@ -59,7 +59,12 @@ class Sink:
 
 class Runner:
     def __init__(self):
-        self.engine = wasm.Engine()
+        config = wasm.Config()
+        if sys.platform == "linux":
+            # Compiler workers reserve address space needed by the WASM mapping
+            # on high-core hosts under RLIMIT_AS. Compile once on this thread.
+            config.parallel_compilation = False
+        self.engine = wasm.Engine(config)
         self.module = wasm.Module.from_file(self.engine, str(ROOT / "python.wasm"))
         self.linker = wasm.Linker(self.engine)
         self.linker.define_wasi()

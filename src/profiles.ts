@@ -65,6 +65,28 @@ function write(project:string,book:Book){
 }
 const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label
 
+// A Performance shortcut is replaced on each save. It never becomes a shared
+// profile unless the user explicitly saves it from the profile editor.
+export function performanceShortcut(values:Omit<Profile,'id'>){
+ return clean({id:'recent',url:values.url,model:values.model,label:values.label})
+}
+export function linkedProfiles(){
+ const ids=new Set<string>()
+ for(const key of Object.keys(localStorage).filter(k=>k.startsWith('truth:profiles:v1:'))){
+  const links=JSON.parse(localStorage.getItem(key)!).links||{}
+  for(const id of Object.values(links))if(typeof id==='string')ids.add(id)
+ }
+ return ids
+}
+export function removeUnusedProfiles(project:string,selection:Profile[]){
+ const book=read(project),links=linkedProfiles()
+ const ids=new Set(selection.map(p=>p.id))
+ if(selection.some(p=>links.has(p.id)||!book.profiles.some(v=>v.id===p.id&&same(v,p))))
+  throw Error(t('프로필이 변경되었거나 프로젝트에 연결되어 있습니다. 설정을 다시 열어 주세요.','A profile changed or is linked to a project. Reopen settings.'))
+ book.profiles=book.profiles.filter(p=>!ids.has(p.id))
+ write(project,book)
+}
+
 export function projectProfiles(project?:string,_lines:Line[]=[]){
  return read(project||'local').profiles
 }
@@ -102,7 +124,7 @@ export function saveProfile(project:string,values:Omit<Profile,'id'>,id?:string,
  const match=book.profiles.find(v=>same(v,p)&&v.id!==id)
  if(match&&id)throw Error(t('동일한 프로필이 있습니다.','This profile already exists.'))
  if(ix>=0){
-  if(book.profiles[ix].model!==p.model&&Object.keys(localStorage).some(k=>k.startsWith('truth:profiles:v1:')&&Object.values(JSON.parse(localStorage.getItem(k)!).links||{}).includes(p.id)))
+  if(book.profiles[ix].model!==p.model&&linkedProfiles().has(p.id))
    throw Error(t('연결된 모델 ID는 변경할 수 없습니다. 새 프로필을 추가하세요.','The model ID is linked to a run. Add a new profile instead.'))
   book.profiles[ix]=p
  }else if(!match)book.profiles.push(p)
@@ -287,7 +309,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
 type LocalApi={app:string,url:string,model:string,auth:boolean,gpu?:number[]}
 let search:Promise<LocalApi[]>|undefined
 export function localApiPicker(){return `<div class="flow apiChooser"><select class="grow serverProfile" style="min-width:0;flex:1" aria-label="${t('모델 선택','Select model')}"></select><button type="button" class="localRefresh">${t('로컬 모델 찾기','Find local models')}</button></div>`}
-export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,profiles:Profile[]=[],selected='',requiredModel=''){
+export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,profiles:Profile[]=[],selected='',requiredModel='',compact=false){
  const local=root.querySelector<HTMLSelectElement>('.apiChooser select')!
  const refresh=root.querySelector<HTMLButtonElement>('.localRefresh')!
  let rows:LocalApi[]=[]
@@ -296,10 +318,15 @@ export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,
   local.replaceChildren(new Option(t('직접 입력','Enter manually'),''))
   const live=group(msg||t('실행 중인 서버','Running servers'))
   rows.forEach((r,i)=>live.append(new Option([r.model||(r.auth?t('인증 필요','Authentication required'):t('모델 없음','No model')),r.app,r.gpu?.length?'GPU '+r.gpu.join(', '):'',r.url].filter(Boolean).join(' · '),'@'+i)))
-  if(profiles.length){
+  const visible=compact?profiles.filter(p=>p.id===value||!isLocal(p.url)):profiles
+  const duplicate=(p:Profile)=>rows.findIndex(r=>r.model===p.model&&baseURL(r.url)===p.url)
+  const remaining=compact?visible.filter(p=>duplicate(p)<0):visible
+  if(remaining.length){
    const saved=group(t('저장된 서버','Saved servers'))
-   for(const p of profiles)saved.append(new Option(p.label+' · '+p.url,p.id))
+   for(const p of remaining)saved.append(new Option(p.label+' · '+p.url,p.id))
   }
+  const selectedProfile=compact&&visible.find(p=>p.id===value)
+  if(selectedProfile&&duplicate(selectedProfile)>=0)value='@'+duplicate(selectedProfile)
   local.value=value
   if(local.selectedIndex<0)local.value=''
  }
@@ -318,10 +345,11 @@ export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,
  }
  local.onchange=()=>{
   const p=profiles.find(r=>r.id===local.value)
+  if(compact)draw(local.value)
   choose(local.value.startsWith('@')?rows[+local.value.slice(1)]:{app:'',auth:false,url:p?.url||'',model:p?.model||''})
  }
  refresh.onclick=()=>void discover()
  draw(selected)
  void discover()
- return local
+ return Object.assign(local,{showProfile:(id:string)=>draw(id)})
 }

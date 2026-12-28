@@ -64,7 +64,7 @@ export async function validate(run){
    keys(v,['cpu','ram','os','gpu','speed'])
    if(!p.capture)assert(label(v.cpu)&&num(v.ram)&&label(v.os)&&label(v.gpu)&&v.speed==null)
    else {
-    assert(['local','manual'].includes(p.capture)&&Object.keys(v).length>0)
+    assert(['local','manual','server'].includes(p.capture)&&Object.keys(v).length>0)
     for(const [key,val] of Object.entries(v))assert(['ram','speed'].includes(key)?int(val)&&val>0&&val<=(key==='speed'?100000:Number.MAX_SAFE_INTEGER):label(val)&&val.trim())
    }
   }

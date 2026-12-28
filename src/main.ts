@@ -220,3 +220,5 @@ async function init(){
 }
 window.onunhandledrejection=e=>toast(e.reason)
 init().catch(e=>{$('#app').innerHTML='<main class="empty">'+mark+'<h2>Truth Benchmark</h2><p>'+esc(e)+'</p></main>'})
+  ...(run.environment?.upstreamVersion?[[t('기반 엔진','Based on'),'Basalt '+run.environment.upstreamVersion]]:[]),
+  ...(run.environment?.releaseId?[[t('엔진 배포본','Engine release'),run.environment.releaseId]]:[]),

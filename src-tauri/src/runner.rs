@@ -418,6 +418,7 @@ fn rate(n: f64, ms: f64) -> Option<f64> {
 #[derive(Default, Serialize, Debug, PartialEq)]
 struct Live {
     tokens: Option<u64>,
+    processed: Option<u64>,
     decode_tps: Option<f64>,
     prefill_tps: Option<f64>,
     prompt_tokens: Option<u64>,
@@ -431,7 +432,7 @@ impl Live {
         let prefill_tps = read
             .and_then(|n| n.checked_sub(p["cache"].as_u64()?))
             .and_then(|n| rate(n as f64, p["time_ms"].as_f64()?));
-        Some(Self { prompt_tokens: Some(total), prefill_tps, source: "prompt_progress", ..Self::default() })
+        Some(Self { prompt_tokens: Some(total), processed: read, prefill_tps, source: "prompt_progress", ..Self::default() })
     }
 
     fn slot(row: &Value) -> Option<Self> {
@@ -441,6 +442,7 @@ impl Live {
             .and_then(|n| rate(n as f64, row["prompt_ms"].as_f64()?));
         Some(Self {
             tokens: Some(row["generated"].as_u64()?),
+            processed: Some(prompt),
             decode_tps: row["tok_s"].as_f64().filter(|v| *v > 0.),
             prefill_tps,
             prompt_tokens: Some(prompt),
@@ -505,7 +507,7 @@ fn slot_origin(url: &Url, peer: std::net::SocketAddr, request_id: &str) -> bool 
 
 fn basalt_model(models: &Value, model: &str) -> bool {
     models["data"].as_array().is_some_and(|list| list.iter().any(|entry|
-        entry["id"] == model && entry["owned_by"] == "basalt"))
+        entry["id"] == model && matches!(entry["owned_by"].as_str(), Some("basalt" | "ogre"))))
 }
 
 async fn local_json(req: reqwest::RequestBuilder) -> Option<Value> {

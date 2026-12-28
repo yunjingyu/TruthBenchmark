@@ -280,10 +280,10 @@ export async function rankings(host,read,actions={}){
   const vram=gpu.match(/([\d.]+)\s*(MiB|GiB|GB)\b/i)
   const gb=vram?Math.round(Number(vram[1])/(vram[2].toLowerCase()==='mib'?1024:1)):0
   const ram=typeof hw.ram==='number'?Math.round(hw.ram/2**30):parseInt(hw.ram,10)
-  const engine=(p.engine||'').replace(/\s+v?\d+\.\d+.*$/i,'')
+  const engine=(p.engine||'').replace(/\s+(?:v?\d+\.\d+.*|K\d+(?:\.\d+)*)$/i,'')
   const fields={
    OS:/windows/i.test(os)?'Windows':/ubuntu|debian|linux|fedora|arch |mint|centos/i.test(os)?'Linux':/macos|darwin/i.test(os)?'macOS':os,
-   Engine:/^basalt$/i.test(engine)?'Basalt':engine,Version:p.version||p.engine?.match(/\d+\.\d+[.\d]*/)?.[0],
+   Engine:/^basalt$/i.test(engine)?'Basalt':engine,Version:p.version||p.engine?.match(/\bK\d+(?:\.\d+)*$|\d+\.\d+[.\d]*/i)?.[0],
    GPU:gpu.split(/\s*[·•]|\s+\d+(?:\.\d+)?\s*(?:MiB|GiB|GB)\b/i)[0].replace(/^NVIDIA (GeForce )?/i,'').trim(),
    VRAM:gb?gb+' GB':'',CPU:hw.cpu,RAM:ram?ram+' GB':'',KV:p.kv,Draft:p.draft,Quant:p.quant
   }

@@ -52,7 +52,7 @@ export async function performanceRanks(host,ko,load){
  const conditions=r=>{
   const a=r.sampling?.conv
   const custom=r.preset==='custom'
-  const preset=custom||r.seed!=null&&r.seed!==1512?t('사용자 설정','Custom'):t('기본 설정','Standard')
+  const preset=custom?t('사용자 설정','Custom'):t('기본 설정','Standard')
   return {Preset:preset,Seed:r.seed,Effort:custom?r.effort:r.thinking?'default':'',Thinking:r.thinking,
    Temp:custom?a?.[0]:a?t('작업별 기본','Task default'):'',TopP:custom?a?.[1]:a?t('작업별 기본','Task default'):'',
    TopK:custom?r.top_k:a?t('작업별 기본','Task default'):'',MinP:r.min_p,MaxTokens:custom?a?.[2]:a?t('작업별 기본','Task default'):''}

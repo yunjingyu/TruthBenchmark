@@ -32,11 +32,14 @@ pub fn public_build(app: AppHandle) -> bool { public(&app) }
 pub async fn public_setup(app: AppHandle) -> Res<bool> {
     if !public(&app) { return Ok(false); }
     let dir = root(&app)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os="linux"))]
     if dir.join("grader/runtime.sha256").is_file() {
         // Existing installations otherwise keep the old runner until a full reinstall.
         for (name, bundled) in [
+            #[cfg(windows)]
             ("isolate.py", include_bytes!("../../grader/isolate.py").as_slice()),
+            #[cfg(target_os="linux")]
+            ("isolate.py", include_bytes!("../../web/isolate.py").as_slice()),
             ("wasi_runner.py", include_bytes!("../../grader/wasi_runner.py").as_slice()),
         ] {
             let path = dir.join("grader").join(name);
