@@ -7,18 +7,22 @@
 
 <p align="center">
   <strong>Compare model answers, accuracy and token usage on the same questions.</strong><br>
-  <sub>macOS (Apple Silicon / Intel) · Windows x64 · Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Download the latest release</strong></a><br>
+  <a href="#macos">macOS 12+ (Apple Silicon or Intel)</a> &nbsp;·&nbsp;
+  <a href="#linux-x64">Linux x64</a> &nbsp;·&nbsp;
+  <a href="#windows-x64">Windows x64</a>
 </p>
 
 <p align="center">
   <a href="README.ko.md">한국어</a> &nbsp;·&nbsp;
-  <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Download for Windows</strong></a> &nbsp;·&nbsp;
-  <a href="#install">One-line install</a> &nbsp;·&nbsp;
+  <a href="#run-a-comparison">Quick start</a> &nbsp;·&nbsp;
   <a href="#world-benchmark-rankings">Rankings</a> &nbsp;·&nbsp;
   <a href="ROADMAP.md">Roadmap</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">Comparison board</a> &nbsp;·&nbsp;
-  <a href="#macos"><strong>macOS</strong></a> &nbsp;·&nbsp;
-  <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">Video export</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
@@ -67,6 +71,8 @@ Repeatedly reconsidering a correct solution can keep users waiting. Overthinking
 
 ## Install
 
+All three platforms use the same grading rules. Connect to an OpenAI-compatible model server on this computer or another machine.
+
 ### macOS
 
 [Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-x64.dmg)
@@ -75,9 +81,20 @@ Requires macOS 12 or later. Check the chip or processor in **About This Mac**, o
 
 First launch requires internet access to prepare Truth 200. Python is included. The MP4 encoder downloads with permission on first use. Updates are checked and verified in the app. Open the new disk image to install the update.
 
-**[Linux x64 · installation](docs/linux.md)**
+### Linux x64
 
-Thanks to [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux) for the Linux port. All platforms use the same benchmark and grading rules.
+Download the [Linux x64 executable](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-linux-x64) and run these commands in the download folder.
+
+```sh
+chmod +x Truth-Benchmark-1.6.2-linux-x64
+./Truth-Benchmark-1.6.2-linux-x64
+```
+
+The app runs locally and opens in your browser. Choose **Quit** in Projects to stop the local server.
+
+Linux requires glibc 2.35 or later and Python 3.10+. To prepare Truth 200, install `uv` or Python 3.13 with `venv` and `pip`. See the [Linux setup guide](docs/linux.md) for details.
+
+Thanks to [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux) for the Linux port.
 
 ### Windows x64
 
@@ -116,7 +133,9 @@ Project records stay on your PC. Questions go to the server you select. Please k
 
 ## Build and contribute
 
-Run `build-public.cmd` on Windows x64 with the [build tools](docs/build.md) installed. AI-assisted PRs are welcome. Review your changes and include what you tested.
+Use the [macOS packaging workflow](.github/workflows/public-macos.yml), run [`bash build-linux.sh`](docs/linux.md#build) on Linux x64 or follow the [Windows x64 build guide](docs/build.md) to run `build-public.cmd`.
+
+AI-assisted PRs are welcome. Review your changes and include what you tested.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Updates](docs/release.md) · [MIT license](LICENSE) · [Notices](NOTICE.txt)
 

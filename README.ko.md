@@ -7,17 +7,21 @@
 
 <p align="center">
   <strong>같은 문항에서 모델별 정답과 토큰 사용량을 비교하세요.</strong><br>
-  <sub>macOS (Apple Silicon / Intel) · Windows x64 · Linux x64 &nbsp;·&nbsp; OpenAI-compatible API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+  <sub>OpenAI 호환 API &nbsp;·&nbsp; English / 한국어 &nbsp;·&nbsp; <a href="https://github.com/yunjingyu">BaireDon</a></sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>최신 버전 다운로드</strong></a><br>
+  <a href="#macos">macOS 12 이상(Apple Silicon·Intel)</a> &nbsp;·&nbsp;
+  <a href="#linux-x64">Linux x64</a> &nbsp;·&nbsp;
+  <a href="#windows-x64">Windows x64</a>
 </p>
 
 <p align="center">
   <a href="README.md">English</a> &nbsp;·&nbsp;
-  <a href="https://github.com/yunjingyu/TruthBenchmark/releases/latest"><strong>Windows 다운로드</strong></a> &nbsp;·&nbsp;
-  <a href="#설치">한 줄 설치</a> &nbsp;·&nbsp;
+  <a href="#첫-실행">첫 실행</a> &nbsp;·&nbsp;
   <a href="#월드-벤치마크-랭킹">랭킹</a> &nbsp;·&nbsp;
   <a href="assets/comparison.png">비교 보드</a> &nbsp;·&nbsp;
-  <a href="#macos"><strong>macOS</strong></a> &nbsp;·&nbsp;
-  <a href="docs/linux.md"><strong>Linux x64</strong></a> &nbsp;·&nbsp;
   <a href="docs/video.md">영상 저장</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">기여</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT</a>
@@ -66,6 +70,8 @@ Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두
 
 ## 설치
 
+세 운영체제 모두 같은 채점 기준을 사용합니다. 이 컴퓨터나 다른 기기에서 실행 중인 OpenAI 호환 모델 서버에 연결하세요.
+
 ### macOS
 
 [Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-x64.dmg)
@@ -74,9 +80,20 @@ macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확
 
 첫 실행 시 인터넷으로 Truth 200을 준비합니다. Python은 포함되어 있으며 MP4 인코더는 처음 사용할 때 동의하면 내려받습니다. 앱에서 새 버전을 확인하고 검증한 뒤 DMG를 열어 설치할 수 있습니다.
 
-**[Linux x64 · 설치와 실행](docs/linux.md)**
+### Linux x64
 
-Linux 이식에 기여해 주신 [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux)님께 감사드립니다. 모든 운영체제에 같은 평가 및 채점 기준을 적용합니다.
+[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
+
+```sh
+chmod +x Truth-Benchmark-1.6.2-linux-x64
+./Truth-Benchmark-1.6.2-linux-x64
+```
+
+앱은 내 컴퓨터에서 실행되고 화면은 브라우저에 열립니다. 로컬 서버까지 종료하려면 프로젝트 화면에서 **종료**를 누르세요.
+
+glibc 2.35 이상과 Python 3.10 이상이 필요합니다. Truth 200을 준비하려면 `uv` 또는 `venv`와 `pip`를 갖춘 Python 3.13을 설치하세요. 자세한 내용은 [Linux 설치 안내](docs/linux.md)를 참고하세요.
+
+Linux 이식에 기여해 주신 [AstroMao](https://github.com/AstroMao/TruthBenchmark/tree/web-linux)님께 감사드립니다.
 
 ### Windows x64
 
@@ -99,7 +116,7 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 
 이미 원본이 있으면 **기존 Truth 200 열기**에서 `problems-full.json` 또는 `truth200.json.gz`를 선택하세요. 같은 검증을 통과한 파일만 사용할 수 있습니다. 사용자 제작 [JSON·JSONL 문제집](docs/packs.md)은 초기 준비가 끝난 뒤 홈에서 가져옵니다.
 
-- Windows용 CPython 3.13.17은 설치판에 들어 있습니다. 기존 파일을 써도 첫 채점기 준비에는 인터넷이 필요합니다. GitHub와 PyPI 등에서 WASI Python, Wasmtime, IFEval과 문장 분리 자료를 받습니다.
+- macOS DMG에는 Python과 채점기가 포함되어 있으며, Windows 배포판에는 Python이 들어 있습니다. Linux에서는 [설치 안내](docs/linux.md)에 따라 Python 환경을 준비하세요. Windows와 Linux에서는 기존 문제집을 써도 첫 채점기 준비에 인터넷이 필요합니다. GitHub와 PyPI 등에서 WASI Python, Wasmtime, IFEval과 문장 분리 자료를 받습니다.
 - 준비가 끊기면 **다시 받기**를 누르세요. 검증을 마친 분야별 캐시를 재사용합니다. 로컬 파일을 다시 고르려면 **기존 Truth 200 열기**를 누르세요. 준비 후에는 로컬에서 채점할 수 있습니다.
 - 실행하면 선택한 모델 서버로 문제가 전송됩니다. [GPQA 연구진의 요청](https://arxiv.org/pdf/2311.12022#page=2)에 따라 예제 원문·보기·이를 드러내는 답변이나 화면 캡처를 온라인에 게시하지 마세요.
 
@@ -132,7 +149,7 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 
 채점이 끝난 연속 구간을 선택해 한글·영문 비교 영상을 저장할 수 있습니다. 영상 창의 **FFmpeg 받기**를 누르거나 PATH의 libx264 지원 FFmpeg를 사용합니다. 기본 출력은 MP4 1080p 30fps 40초입니다. [영상 저장](docs/video.md)
 
-소스에서 설치판을 만들려면 [Windows 빌드 안내](docs/build.md)에 따라 `.\build-public.cmd`를 실행합니다. [자료 출처와 배포 조건](docs/distribution.md)도 확인하세요.
+소스에서 빌드하려면 macOS는 [GitHub Actions 워크플로](.github/workflows/public-macos.yml)를 사용하고, Linux x64는 [`bash build-linux.sh`](docs/linux.md#build), Windows x64는 [`.\build-public.cmd`](docs/build.md)를 실행합니다. [자료 출처와 배포 조건](docs/distribution.md)도 확인하세요.
 
 © 2026 BaireDon · [MIT](LICENSE) · [기여 및 AI PR](CONTRIBUTING.md) · [보안](SECURITY.md) · [고지](NOTICE.txt)
 
