@@ -20,7 +20,7 @@ function head(r:Result){
  const p=r.profile,w=p.hardware||{},m=p.system?.memory?.[0],ram=w.ram||p.ram
  const gpu=w.gpu?.replace(/NVIDIA GeForce |NVIDIA /g,'')
  const cpu=(w.cpu||p.cpu)?.replace(/AMD |Intel\(R\) | \d+-Core Processor.*/g,'')
- return '<div class="pfmodel"><strong>'+h(p.name&&p.name!=='Unnamed model'?p.name:r.label||r.model)+'</strong><b>'+h(!p.name||p.name==='Unnamed model'||r.label===p.name?'':r.label)+'</b><small>'+join([p.quant,p.bpw&&num(+p.bpw,2)+' bpw',p.sizeBytes&&num(p.sizeBytes/1e9,2)+' GB'])+'</small><span></span><button data-pf="configure">'+icon('Settings2')+t('실행 설정','Settings')+'</button><em>'+h(r.state==='running'?t('측정 중','Running')+' '+title(r.rows.at(-1)?.key||'conv'):r.state==='done'?t('측정 완료','Complete'):t('일부 완료','Partial'))+'</em></div>'+
+ return '<div class="pfmodel"><strong>'+h(r.label||r.model)+'</strong><b>'+h(!p.name||p.name==='Unnamed model'||r.label===p.name?'':p.name)+'</b><small>'+join([p.quant,p.bpw&&num(+p.bpw,2)+' bpw',p.sizeBytes&&num(p.sizeBytes/1e9,2)+' GB'])+'</small><span></span><button data-pf="rename">'+icon('NotebookText')+t('이름 변경','Rename')+'</button><button data-pf="configure">'+icon('Settings2')+t('실행 설정','Settings')+'</button><em>'+h(r.state==='running'?t('측정 중','Running')+' '+title(r.rows.at(-1)?.key||'conv'):r.state==='done'?t('측정 완료','Complete'):t('일부 완료','Partial'))+'</em></div>'+
  '<div class="pfenv">'+join([gpu||(!r.local?t('원격 서버','Remote server'):null),cpu,m?.speed&&(({34:'DDR5',26:'DDR4'} as Record<number,string>)[m.type]||'RAM')+'-'+m.speed,ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',w.os||p.os,engineLabel(r),p.upstreamVersion?'Basalt '+p.upstreamVersion:null,p.releaseId,p.draft,p.kv&&p.kv+' KV',p.context&&p.context+' ctx'])+'</div>'
 }
 const active=(r:Result)=>r.rows.find(x=>!x.done)
@@ -91,13 +91,13 @@ export function single(r:Result,measuring=false){
 export function compare(rs:Result[],tab:number){
  const ss=rs.map(summary)
  const max=Math.max(1,...ss.map(x=>x.avg||0))
- const names=rs.map((r,i)=>'<b style="color:'+palette[i]+'">'+h(r.label)+'</b>')
+ const names=rs.map((r,i)=>'<b style="color:'+palette[i%palette.length]+'">'+h(r.label)+'</b>')
  const headers=[...titles(),t('속도 추이','Trace')]
  const keys=Array.from(new Set(rs.flatMap(r=>groups(r)[tab]||[])))
  return '<div class="pfmodel"><strong>'+t('결과 비교','Compare results')+'</strong><span></span><button data-pf="back">'+t('단일 보기','Single model')+'</button></div>'+
  '<section class="pfcompare">'+rs.map((r,i)=>{
   const s=ss[i]
-  return '<div style="--tone:'+palette[i]+'"><button data-record="'+i+'">'+names[i]+'<small>'+h(engineLabel(r))+' · '+new Date(r.created).toLocaleDateString()+'</small></button><div>'+t('평균 디코드','Mean decode')+'　<b>'+num(s.avg)+' tok/s</b>'+bar((s.avg||0)/max)+'</div><div>'+t('최고 3초','Peak 3s')+'<strong>'+num(s.peak)+'</strong></div><div>TTFT<strong>'+num(s.first,0)+' ms</strong></div><div>'+h(r.profile.draft||'')+'</div></div>'
+  return '<div style="--tone:'+palette[i%palette.length]+'"><button data-record="'+i+'">'+names[i]+'<small>'+h(engineLabel(r))+' · '+new Date(r.created).toLocaleDateString()+'</small></button><div>'+t('평균 디코드','Mean decode')+'　<b>'+num(s.avg)+' tok/s</b>'+bar((s.avg||0)/max)+'</div><div>'+t('최고 3초','Peak 3s')+'<strong>'+num(s.peak)+'</strong></div><div>TTFT<strong>'+num(s.first,0)+' ms</strong></div><div>'+h(r.profile.draft||'')+'</div></div>'
  }).join('')+'</section><section class="pftable"><div class="pftabs">'+headers.map((l,i)=>'<button class="'+(tab===i?'on':'')+'" data-tab="'+i+'">'+l+'</button>').join('')+'</div>'+
  '<div class="pfgrid" style="--n:'+rs.length+'"><b>tok/s'+(tab===0?' · '+t('수락률','Acceptance'):'')+'</b>'+names.join('')+
  (tab===3?['chat','conv','struct','prose'].filter(k=>rs.some(r=>row(r,k))):keys).map(k=>{

@@ -38,6 +38,10 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.6.5
+
+Truth Performance에서 여러 서버와 모델의 연결을 다시 저장할 수 있습니다. **연결 저장**을 선택하면 **다시 측정**할 때 해당 주소와 모델을 불러옵니다. API 키는 저장하지 않습니다. 결과 카드의 **이름 변경**으로 랭킹 등록명을 유지하면서 로컬 관리명을 바꿀 수 있습니다. 비교할 때 **표시된 기록 전체 선택**으로 검색어와 상태 필터에 맞는 기록을 한 번에 선택하거나 해제할 수 있습니다.
+
 ## 1.6.4
 
 Truth Benchmark와 Truth Performance에서 한 API 주소가 반환한 모델 ID를 모두 표시합니다. 모델을 선택해도 전체 목록이 유지됩니다. 프로젝트 관리명과 랭킹 등록명을 따로 지정할 수 있고, 저장 기록의 관리명을 바꿔도 이미 공개한 이름은 유지됩니다. Linux에서 `TRUTH_NO_LOCAL_TOKEN=1`을 설정하면 세션 토큰 없이 앱을 열 수 있습니다. 이때 다른 로컬 프로세스도 앱에 접근할 수 있습니다. 기본 설정에서는 계속 토큰을 요구합니다.
@@ -84,7 +88,7 @@ OS·GPU·엔진을 선택하면 그 조건에 맞는 기록에서 모델 시리�
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-x64.dmg)
 
 macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확인해 DMG를 고르세요. 디스크 이미지를 열고 Truth Benchmark를 응용 프로그램 폴더에 드래그하세요. 이 빌드는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다. 처음 열 때 macOS가 실행을 제한할 수 있습니다.
 
@@ -92,11 +96,11 @@ macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확
 
 ### Linux x64
 
-[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
+[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
 
 ```sh
-chmod +x Truth-Benchmark-1.6.4-linux-x64
-./Truth-Benchmark-1.6.4-linux-x64
+chmod +x Truth-Benchmark-1.6.5-linux-x64
+./Truth-Benchmark-1.6.5-linux-x64
 ```
 
 앱은 내 컴퓨터에서 실행되고 화면은 브라우저에 열립니다. 로컬 서버까지 종료하려면 프로젝트 화면에서 **종료**를 누르세요.

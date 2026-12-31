@@ -12,11 +12,12 @@ export async function frame(records:Result[],tab:number){
  '<nav><div class="pfsign"><i></i><i></i><i></i></div><strong>Truth Benchmark</strong><button class="pftab on">'+icon('Activity')+'Truth Performance</button><span></span>'+new Date(records[0].created).toLocaleDateString()+'</nav><div class="pfbody">'+(records.length===1?single(records[0]):compare(records,tab))+'</div>'
  holder.style.visibility='hidden'
  document.body.append(holder)
- const body=holder.querySelector<HTMLElement>('.pfbody')!
- for(let size=22;body.scrollHeight>body.clientHeight+1&&size>10;)body.style.fontSize=--size+'px'
- const overflow=body.scrollHeight>body.clientHeight+1
+ const body=holder.querySelector<HTMLElement>('.pfbody')!,grid=holder.querySelector<HTMLElement>('.pfgrid')
+ const clipped=()=>body.scrollHeight>body.clientHeight+1||!!grid&&grid.scrollWidth>grid.clientWidth+1
+ for(let size=22;clipped()&&size>10;)body.style.fontSize=--size+'px'
+ const overflow=clipped()
  holder.remove();holder.style.visibility=''
- if(overflow)throw Error(t('한 장에 들어가는 기록 수를 초과했습니다.','Too many rows for a single frame.'))
+ if(overflow)throw Error(t('한 장에 들어가는 기록 수를 초과했습니다.','Too many results for a single frame.'))
  const xml=new XMLSerializer().serializeToString(holder)
  const img=new Image()
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><foreignObject width="1920" height="1080">'+xml+'</foreignObject></svg>')

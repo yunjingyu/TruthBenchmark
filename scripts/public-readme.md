@@ -33,6 +33,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.6.5
+
+Truth Performance saves multiple server and model profiles again. Choose **Save connection** to keep an address and model for **Run again**. API keys are never saved. Use **Rename** on a result card to change its local name without changing the ranking name. **Select all shown** selects or clears the measurements matching your search and status filter for comparison.
+
 ## 1.6.4
 
 Truth Benchmark and Truth Performance now list every model ID returned by a single API endpoint. Choose a model without losing the rest of the list. Set a local display name separately from the ranking name, and rename saved runs without changing published entries. Linux users can set `TRUTH_NO_LOCAL_TOKEN=1` to open the app without a session token. This allows other local processes to access the app. Token protection stays on by default.
@@ -73,7 +77,7 @@ All three platforms use the same grading rules. Connect to an OpenAI-compatible 
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-x64.dmg)
 
 Requires macOS 12 or later. Check the chip or processor in **About This Mac**, open the matching DMG and drag Truth Benchmark to Applications. These builds use ad hoc signatures and have no Apple notarization. macOS may block the first launch.
 
@@ -81,11 +85,11 @@ First launch requires internet access to prepare Truth 200. Python is included. 
 
 ### Linux x64
 
-Download the [Linux x64 executable](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.4/Truth-Benchmark-1.6.4-linux-x64) and run these commands in the download folder.
+Download the [Linux x64 executable](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-linux-x64) and run these commands in the download folder.
 
 ```sh
-chmod +x Truth-Benchmark-1.6.4-linux-x64
-./Truth-Benchmark-1.6.4-linux-x64
+chmod +x Truth-Benchmark-1.6.5-linux-x64
+./Truth-Benchmark-1.6.5-linux-x64
 ```
 
 The app runs locally and opens in your browser. Choose **Quit** in Projects to stop the local server.

@@ -128,11 +128,6 @@ function write(project:string,book:Book){
 }
 const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label&&a.publicName===b.publicName
 
-// A Performance shortcut is replaced on each save. It never becomes a shared
-// profile unless the user explicitly saves it from the profile editor.
-export function performanceShortcut(values:Omit<Profile,'id'>){
- return clean({id:'recent',url:values.url,model:values.model,label:values.label,publicName:values.publicName})
-}
 export function linkedProfiles(){
  const ids=new Set<string>()
  for(const key of Object.keys(localStorage).filter(k=>k.startsWith('truth:profiles:v1:'))){

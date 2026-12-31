@@ -14,7 +14,7 @@ export const title=(k:string)=>{
  const f=tasks[k as keyof typeof tasks]
  return f?t(f[1],f[0]):k==='sustain'?t('지속 성능','Sustained'):k[0]==='p'?k.slice(1)+'K':k.slice(1)+t('개','×')
 }
-export type Endpoint={model:string,label:string,publicName?:string,key:string,url:string}
+export type Endpoint={profileId?:string,model:string,label:string,publicName?:string,key:string,url:string}
 export type Plan={keys:string[],seed:number,fixedSeed?:boolean,uniformTemperature?:boolean,custom?:Settings,minutes:number}
 export type Point={ms:number,n?:number,speed?:number,chars:number}
 export type Reply={
@@ -23,7 +23,7 @@ export type Reply={
  trace:Point[],error?:string,start:number,end?:number
 }
 export type Row={key:string,prompt:string,config:Settings,answers:Reply[],duration:number,done:boolean,error?:string}
-export type Result={id:string,project:string,created:number,model:string,label:string,publicName?:string,plan:Plan,rows:Row[],state:'running'|'done'|'partial',profile:Record<string,any>,local?:boolean,suite:string}
+export type Result={id:string,profileId?:string|null,project:string,created:number,model:string,label:string,publicName?:string,plan:Plan,rows:Row[],state:'running'|'done'|'partial',profile:Record<string,any>,local?:boolean,suite:string}
 export function saveRecord(r:Result){
  return db('readwrite',s=>s.put(r))
 }
@@ -83,7 +83,7 @@ async function input(k:string,e:Endpoint,r:Result,signal:AbortSignal){
  for(let i=0;i<5;i++){
   signal.throwIfAborted()
   text=head+filler(chars)+tail
-  const n=await invoke<number|null>('performance_tokens',{...e,content:text})
+  const n=await invoke<number|null>('performance_tokens',{url:e.url,model:e.model,key:e.key,content:text})
   if(!n||Math.abs(n-want)<=32)break
   chars=Math.min(target*5,Math.max(32,Math.floor(chars*want/n)))
  }
@@ -132,10 +132,10 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
   delete extra.seed
   plan.custom={...plan.custom,seed,extra}
  }
- const r:Result={id:crypto.randomUUID(),project,model:e.model,publicName:e.publicName,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
+ const r:Result={id:crypto.randomUUID(),profileId:e.profileId??null,project,model:e.model,publicName:e.publicName,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
  draw(r)
  signal.throwIfAborted()
- const {profile,local}=await invoke<{profile:Result['profile'],local:boolean}>('performance_discover',{...e})
+ const {profile,local}=await invoke<{profile:Result['profile'],local:boolean}>('performance_discover',{url:e.url,model:e.model,key:e.key})
  r.profile=profile;r.local=local
  for(const k of plan.keys){
   signal.throwIfAborted()
