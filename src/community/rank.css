@@ -321,6 +321,55 @@ dialog#modal.rankDialog #packRankWrap:not([hidden]),dialog#modal.rankDialog :is(
 .tbRanks .rkSubNav [aria-pressed=true]{color:var(--mint);border-color:#19c9a9;background:#0f4038}
 .tbRanks .rkSubNav small{color:inherit;opacity:.8}
 .tbRanks .rkStandings{margin-top:8px}
+.tbRanks .rkTop{gap:clamp(9px,1.15cqw,18px);grid-template-columns:minmax(0,1fr);padding-bottom:1.1cqw}
+.tbRanks .rkEnvironment{display:grid;grid-template-columns:auto minmax(105px,.72fr) minmax(140px,1.28fr) minmax(126px,1fr) auto;align-items:center;gap:8px;min-width:0;font-size:clamp(12px,1.14cqw,16px)}
+.tbRanks .rkPresets{display:flex;border:1px solid #51847a;border-radius:8px;background:#001b19;overflow:hidden}
+.tbRanks .rkPresets button{flex:1 0 auto;border:none;border-radius:0;color:#c4e5df}
+.tbRanks .rkPresets [aria-pressed=true]{background:#0f4f44;color:#7affdf;box-shadow:inset 0 -2px #39dfbd}
+.tbRanks .rkEnvironment :is(button,select){height:36px;font-weight:650}
+.tbRanks .rkEnvironment select{width:100%;min-width:0;border-color:#477870;text-overflow:ellipsis;background:#001e1c}
+.tbRanks .rkEnvironment select[data-active=true]{border-color:#1ac5a4;color:#82ffdf}
+.tbRanks .rkEnvironment #rkSave{color:#9bf8df;border-color:#478578}
+.tbRanks .rkEnvNotice,.tbRanks .rkCoverage{font-size:12px;color:#c0dbd8;overflow-wrap:anywhere}
+.tbRanks .rkScope{font-size:13px;color:#e2fffa;font-weight:700}
+.tbRanks .rkCoverage:not(:empty){margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.tbRanks .rkEnvironmentLine{grid-column:1/-1;line-height:1.35;color:#bce9e1;font-size:clamp(11px,1.04cqw,15px);font-weight:550;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 3px #001615}
+.tbRanks [data-tier=line] .rkEnvironmentLine{color:#a1cfc9;font-size:12px;margin-top:3px}
+.tbRanks .rkEnvironmentLine b{display:inline-block;margin-right:.4em;color:#73ffe2;font-weight:700}
+.tbRanks .rkSubNav{flex-wrap:wrap}
+.tbRanks .rkBucket{margin:6px 0;border:1px solid #285850;border-radius:9px;overflow:hidden;background:#061f1d}
+.tbRanks .rkBucket[open]{border-color:#3ba891}
+.tbRanks .rkBucket summary{list-style:none;display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;cursor:pointer;padding:12px 15px;background:linear-gradient(100deg,#0d3530,#052422);overflow-wrap:anywhere}
+.tbRanks .rkBucket summary::-webkit-details-marker{display:none}
+.tbRanks .rkBucket summary:is(:hover,:focus-visible){background:#15463e}
+.tbRanks .rkBucket summary:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
+.tbRanks .rkBucket summary strong{font-size:15px}
+.tbRanks .rkBucket summary small{color:#b0d4ce;margin-left:5px;font-size:12px;white-space:nowrap}
+.tbRanks .rkBest{color:#aecec8;display:flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
+.tbRanks .rkBest b{font-variant-numeric:tabular-nums;color:#60f5ce;font-size:17px}
+.tbRanks .rkBucket[open] summary svg{transform:rotate(180deg)}
+.tbRanks .rkWinner{grid-column:1/-1;color:#bfdbd6;font-size:12px;line-height:1.45}
+.tbRanks .rkBucketRuns{padding:0 8px 4px}
+@container(max-width:880px){
+ .tbRanks .rkEnvironment{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .tbRanks .rkPresets{grid-column:1/3}
+ .tbRanks .rkEnvironment:has(#rkSave[hidden]) .rkPresets{grid-column:1/-1}
+ .tbRanks .rkEnvironment #rkSave{grid-column:3;grid-row:1;padding:0 4px;font-size:12px}
+ .tbRanks .rkEnvironment select{padding-inline:5px;font-size:12px}
+}
+@container(max-width:540px){
+ .tbRanks .rkEnvironment{grid-template-columns:1fr 1fr}
+ .tbRanks .rkPresets{grid-column:1/-1}
+ .tbRanks .rkEnvironment #filterGPU{grid-column:1/-1;grid-row:2}
+ .tbRanks .rkEnvironment #filterEngine{grid-column:2;grid-row:3}
+ .tbRanks .rkEnvironment #rkSave:not([hidden]){grid-row:4;grid-column:1/-1}
+ .tbRanks .rkCoverage:not(:empty){margin-inline-start:0}
+ .tbRanks .rkSubNav button{flex:1 0 auto;font-size:12px;padding-inline:8px}
+ .tbRanks .rkBucket summary{padding:9px;grid-template-columns:minmax(0,1fr);gap:4px}
+ .tbRanks .rkBest{justify-content:flex-start}
+ .tbRanks .rkBest svg{margin-left:auto}
+ .tbRanks .rkBucketRuns{padding:0 3px 3px}
+}
 .tbRanks .rkRun{--metal:#d3f6ee;--edge:#335651}
 .tbRanks .rkRun[data-medal="1"]{--metal:#ffe786;--edge:#c49334}
 .tbRanks .rkRun[data-medal="2"]{--metal:#b5eeff;--edge:#4eb8d3}

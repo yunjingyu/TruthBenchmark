@@ -14,7 +14,7 @@ export function lengthGauge(chars,active,ko){
  return '<div class="pfprogress" style="--risk:'+color+'"><small>'+count+extra+'</small><div class="pfled" style="--target:'+100/scale+'%">'+cells+'</div><b>'+percent+'%</b></div>'
 }
 import {rankings} from './rank.mjs'
-export async function performanceRanks(host,ko,load){
+export async function performanceRanks(host,ko,load,lastEnvironment){
  const t=(a,b)=>ko?a:b,n=(x,d=1)=>Number.isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—'
  const esc=x=>String(x??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
  host.classList.add('tbRanks','performanceRanks')
@@ -87,5 +87,5 @@ export async function performanceRanks(host,ko,load){
   }).join('')+'</tbody></table></div>'
  }
  const updated=rows.map(r=>r.date).sort().at(-1)
- await rankings(host,async()=>({records,updated}),{t,performance:{cols,units,settings,view}})
+ await rankings(host,async()=>({records,updated}),{t,lastEnvironment,performance:{cols,units,settings,view}})
 }

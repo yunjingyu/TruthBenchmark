@@ -39,6 +39,10 @@
 **One GPU is enough.** Run one model, switch models on your server and open both records together. If you have several servers, you can run them in parallel and watch each model progress independently.
 
 
+## 1.6.3
+
+Filter world rankings by OS, GPU and engine to find the best run per model in your environment. Expand a model to compare configurations, quantization, run counts and individual results. Reversing the list keeps the same leaders. Preview the environment before you publish a saved run.
+
 ## 1.6.2
 
 Fixed a Linux coding grader startup failure on high-core systems and corrected Truth 200 question 184 to require at least six occurrences of the letter o. Existing scores are unchanged. Truth Performance now uses a random seed by default, applies custom temperature to prefill, and makes saved connections easier to manage. Improved live gauges and Ogre K5 hardware reporting.
@@ -55,7 +59,9 @@ Truth Benchmark now runs natively on Apple Silicon and Intel Macs. Each disk ima
 
 ## [World Benchmark Rankings](https://yunjingyu.github.io/TruthBenchmark-Results/)
 
-Search community results by model or quantization and rank them by accuracy, speed, token use or size. This replay follows two Mistral 5 Nano builds through 200 questions, then switches to decode speed.
+Choose an OS, GPU or engine to see the best run from each model series in that environment. Expand a series to compare variants, hardware, engines and quantization. Each group shows its best result and the number of runs with a measurement for the selected metric. Reversing the list keeps the same winners and ranks.
+
+Search by model or quantization and compare accuracy, speed, token use or size. This replay follows two Mistral 5 Nano builds through 200 questions, then switches to decode speed.
 
 <p align="center">
   <a href="https://yunjingyu.github.io/TruthBenchmark-Results/"><img src="assets/world-benchmark-rankings-4f899667.gif" width="100%" alt="Mistral 5 Nano at 4.88 and 4.38 bpw trading places on accuracy and decode speed"></a>
@@ -75,7 +81,7 @@ All three platforms use the same grading rules. Connect to an OpenAI-compatible 
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-macos-x64.dmg)
 
 Requires macOS 12 or later. Check the chip or processor in **About This Mac**, open the matching DMG and drag Truth Benchmark to Applications. These builds use ad hoc signatures and have no Apple notarization. macOS may block the first launch.
 
@@ -83,11 +89,11 @@ First launch requires internet access to prepare Truth 200. Python is included. 
 
 ### Linux x64
 
-Download the [Linux x64 executable](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-linux-x64) and run these commands in the download folder.
+Download the [Linux x64 executable](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-linux-x64) and run these commands in the download folder.
 
 ```sh
-chmod +x Truth-Benchmark-1.6.2-linux-x64
-./Truth-Benchmark-1.6.2-linux-x64
+chmod +x Truth-Benchmark-1.6.3-linux-x64
+./Truth-Benchmark-1.6.3-linux-x64
 ```
 
 The app runs locally and opens in your browser. Choose **Quit** in Projects to stop the local server.

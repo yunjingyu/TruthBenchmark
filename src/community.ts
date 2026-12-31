@@ -1,6 +1,7 @@
 import {packOptions,sections,personalRanks,type Scope} from './packScope'
 import type {Hub} from './hub'
 import {performanceRanks} from './community/performance.mjs'
+import {history as performanceHistory} from './performanceRun'
 import './community/performance.css'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
@@ -9,8 +10,8 @@ import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
 import {cleanSettings,PACK,CHALLENGE,packLength,packName,sectionIndex,scopeRecords,sample,compress,digest,legacyAnswers,legacyReport,modelProfile} from './community/format.mjs'
-import {validate,stable,unpack} from './community/check.mjs'
-import {rankings,leaderTabs,bindLeaders} from './community/rank.mjs'
+import {validate,stable,unpack,measurementRow} from './community/check.mjs'
+import {rankings,leaderTabs,bindLeaders,environmentPreview} from './community/rank.mjs'
 import './community/rank.css'
 import './community.css'
 
@@ -198,6 +199,14 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
  const perf=$('#communityPerformance'),switcher=$('#rankSwitch')
  const brand=$('.rankDialog .rkBrand')
  let loaded=false
+ // Only inspect saved metadata when the user asks to match their environment.
+ const lastEnvironment=async()=>{
+  const runs=await invoke<Run[]>('list_runs')
+  return runs.find(r=>!r.archive&&!r.imported&&r.environment?.capture==='local'&&
+   (r.environment.hardware?.gpu||r.environment.hardware?.os))?.environment
+ }
+ const lastPerformance=async()=>(await performanceHistory()).find(r=>
+  (r.local||r.profile.capture==='local')&&(r.profile.hardware?.gpu||r.profile.hardware?.os))?.profile
  switcher.onclick=async()=>{
   const show=perf.hidden
   perf.hidden=!show
@@ -206,7 +215,7 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
   brand.lastChild!.textContent=show?'Truth Performance':'Truth Benchmark'
   if(show&&!loaded){
    loaded=true
-   try{await performanceRanks(perf,ko,()=>invoke('community_read',{resource:'performance'}))}
+   try{await performanceRanks(perf,ko,()=>invoke('community_read',{resource:'performance'}),lastPerformance)}
    catch{loaded=false;perf.textContent=t('성능 기록을 불러오지 못했습니다.','Unable to load performance records.')}
   }
  }
@@ -255,7 +264,7 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
    if(!challenge)return scopeRecords(await invoke('community_read',{resource}),hash,index)
    snapshot??=await invoke('community_read',{resource})
    return scopeRecords(snapshot,hash,index)
-  },{t,scope:hash,section:section?{index}:undefined,leaders,onLeader,
+  },{t,scope:hash,section:section?{index}:undefined,leaders,onLeader,lastEnvironment,
    openBoard:(entries:PublishedResult[],ready:()=>boolean)=>openBoard(entries,()=>valid()&&ready(),scope)}).then(focus)
  }
  function change(key?:string){
@@ -294,10 +303,12 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
   rows.push(await sample(a,d,false,r.pack))
   if(include)texts.push(d.text)
  }
- const output=await digest(stable(rows.map(x=>x.answerHash)))
  const {records}=await invoke<{records:any[]}>('community_read',{resource:'rankings'})
  const own=records.filter(v=>v.user===login&&v.header.pack===r.pack)
- const prior=include&&own.find(v=>existing?v.issue===existing.issue:v.header.legacy&&v.output===output)
+ // Identical answers on two devices are distinct runs when the recorded
+ // timings differ. Reattach answers only to the exact original measurement.
+ const fingerprint=include&&!existing&&own.some(v=>v.header.legacy)?await digest(stable(rows.map(measurementRow))):null
+ const prior=include&&own.find(v=>existing?v.issue===existing.issue:v.header.legacy&&fingerprint&&v.fingerprint===fingerprint)
  if(existing&&!prior)throw Error(t('기존 등록을 확인할 수 없습니다.','Could not verify the original submission.'))
  let report:ReturnType<typeof legacyReport>
  if(prior){
@@ -306,7 +317,7 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
   report=await unpack(g.files,prior.sha)
   const check=await validate(report)
   const baseRows:Record<string,unknown>[]=report.rows
-  if(check.fingerprint!==prior.fingerprint||check.output!==output||check.sharedAnswers||stable(report.header)!==stable(prior.header)||
+  if(check.fingerprint!==prior.fingerprint||check.output!==prior.output||check.sharedAnswers||stable(report.header)!==stable(prior.header)||
     rows.some((x,i)=>['idx','rep','status','tokens','elapsed_ms','answerHash'].some(k=>x[k]!==baseRows[i]?.[k])))throw Error(t('기존 기록과 일치하지 않습니다.','Original result mismatch.'))
  }else{
   const app=r.app?.trim().replace(/^v/,'')
@@ -326,7 +337,7 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
    const ref=await gh('run_status',{login,issue,gist,sha})
    if(live())localStorage.setItem(receipt+r.id,JSON.stringify({...ref,login,name:matched[0].header.profile.name}))
   }
-  if(matched.length||own.some(x=>x.header.legacy&&x.output===output))throw Error(t('이미 등록된 기록입니다.','Already submitted.'))
+  if(matched.length)throw Error(t('이미 등록된 기록입니다.','Already submitted.'))
  }
  const attachment=include?await legacyAnswers(report.rows,texts,r.pack):null
  const encoded=await compress(report)
@@ -418,6 +429,12 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
     const {model,stats,attachment}=prepared
     if(!prepared.prior&&r.environment&&!privateSystem())notice.textContent+=' '+t('측정 당시 확인된 시스템 정보도 공개합니다.','Includes the system details recorded at measurement time.')
     identity.textContent=packName(r.pack)+' · '+model+' · '+stats.correct+' / '+packLength(r.pack)
+    if(!prepared.prior){
+     const summary=document.createElement('small')
+     summary.className='rankPreview'
+     summary.textContent=t('공개할 측정 환경 · ','Environment to publish · ')+environmentPreview(prepared.header.profile,t)
+     notice.after(summary)
+    }
     if(attachment){
      const detail=document.createElement('details'),summary=document.createElement('summary')
      summary.textContent=t('공개할 답변 확인','Review answers')+' ('+attachment.count+')'
@@ -722,7 +739,7 @@ export function projectLookup(login:string){
    for(const a of attempts.sort((a,b)=>a.idx-b.idx||a.rep-b.rep)){
     const detail=await invoke<Detail>('load_detail',{id:r.id,idx:a.idx,rep:a.rep})
     const x=await sample(a,detail,false,r.pack) as Record<string,unknown>
-    history.push([x.idx,x.rep,x.status,x.tokens,x.elapsed_ms,x.answerHash])
+    history.push(measurementRow(x))
    }
    const fingerprint=await digest(stable(history))
    const matched=possible.filter(x=>x.fingerprint===fingerprint)

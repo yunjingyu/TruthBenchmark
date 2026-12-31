@@ -26,9 +26,23 @@ Select a model to see each run, move the question and attempt selectors, scrub a
 
 Select **Publish** or the world rank beside a saved Truth 200 or Truth Challenge 150 run. With GitHub connected, choose **Confirm** or **Cancel**. Saved settings and scores are read automatically, including the original `max` reasoning effort. No model form is required. Answer text stays private by default. Withdrawing a result leaves the Gist and your local run intact.
 
+## Compare environments
+
+Choose an OS, GPU or engine to see the best run from each model series in that environment. Expand a series to compare variants, hardware, engines and quantization. Each group shows its best result and the number of runs with a measurement for the selected metric. Reversing the list keeps the same winners and ranks.
+
+Use **Save as mine** to keep the selected environment on this device. If you have no saved selection, **My environment** in the app uses the OS and GPU from the latest eligible local measurement in that benchmark. On the website, select the fields manually. These choices are local filters. They never fill missing fields in a submission.
+
+The main score and its configuration come from the same run. Higher accuracy and throughput rank first. Lower latency, time, token use and size rank first. Equal primary scores share a rank. Check model size, quantization, evaluation mode and reasoning settings before attributing a difference to hardware. For speed, also compare draft method, KV format and concurrency.
+
+OS·GPU·엔진을 선택하면 그 조건에 맞는 기록에서 모델 시리즈별 최고 기록을 뽑습니다. 모델을 펼치면 파생판·OS·GPU·엔진·양자화별 최고 기록과 해당 지표를 측정한 건수를 볼 수 있습니다. 표시 순서를 뒤집어도 대표 기록과 순위는 유지됩니다.
+
+**내 환경으로 저장**을 누르면 선택한 조건이 이 기기에 저장됩니다. 저장한 조건이 없으면 앱의 **내 환경**은 해당 벤치의 최근 로컬 측정 기록에 남은 OS와 GPU를 사용합니다. 웹에서는 조건을 직접 고릅니다. 이 선택은 조회에만 사용하며, 과거 기록에 빠진 정보를 채우지 않습니다.
+
+정답률과 처리량은 높은 값이, 지연 시간·소요 시간·토큰 사용량·용량은 낮은 값이 앞섭니다. 동점은 공동 순위입니다. 같은 GPU라도 모델 크기·양자화·평가 모드·추론 설정이 다를 수 있습니다. 속도를 비교할 때는 초안 방식·KV 형식·동시 요청 수도 확인하세요.
+
 ## 1.5.2 · Manage published benchmark runs
 
-Select **Publish** beside a completed run to submit it later. The project list shows the world accuracy rank for that pack, using the same highest-bit model average as the leaderboard.
+Select **Publish** beside a completed run to submit it later. Before confirming, review the environment attached to the submission. The project list shows the unfiltered accuracy rank for that pack or the position within the model series.
 
 In a project's **··· → Manage world rankings** menu, connect GitHub to publish or withdraw individual full Truth 200 and Truth Challenge 150 runs. Deleting a project defaults to removing only the local project. To withdraw results too, select the individual submissions. Runs shared with other projects are marked.
 
@@ -56,7 +70,7 @@ Select **Publish** on a completed Truth 200 or Truth Challenge 150 run in Projec
 Answer sharing remains off by default. To include final answers, open **Settings → Saved runs and answer sharing**, select the run, enable **Include final answers**, review the text and confirm. The app matches the original answer hashes, keeps its scores and attaches text to the same public Gist. Empty responses, GPQA answers, reasoning, local labels and file paths are excluded. Public revisions may persist. Legacy reports have no verified start time and are grouped separately. Missing totals are displayed as a dash.
 
 ## Throughput
-Total output and total input divide generated and processed prompt tokens respectively by elapsed benchmark seconds, including overlapping requests, waiting and grading. Processed prompt counts use server counts when available or input tokens less reported cache hits. Missing duration or incomplete token counts leave the corresponding rate unranked. Decode and prefill use accumulated request times. Prefill excludes cached requests. Rates are computed per run before taking the median.
+Total output and total input divide generated and processed prompt tokens respectively by elapsed benchmark seconds, including overlapping requests, waiting and grading. Processed prompt counts use server counts when available or input tokens less reported cache hits. Missing duration or incomplete token counts leave the corresponding rate unranked. Decode and prefill use accumulated request times. Prefill excludes cached requests. The ranking uses the rate from the selected run.
 
 ## Model accuracy
 At the model and family level the accuracy view averages registered Truth 200 scores for the highest known primary weight width of each base model. Equal-width formats and distinct BPW values share this average. Filters narrow those runs without promoting lower widths. Unidentified formats cannot displace a known width. Switch to By quantization or drill down to inspect individual packs. Speed and size retain their own configuration groups.
@@ -75,11 +89,11 @@ The Windows model picker reads local inference process names and listening ports
 성능 측정 목록이나 단일 결과에서 **랭킹 등록 → 확인**을 누릅니다. GitHub가 연결되지 않았다면 먼저 연결합니다. 선택한 기록의 성능 수치, 장비, 엔진, 실행 설정이 GitHub 계정과 함께 공개됩니다. 답변, 추론 원문, 키와 파일 경로는 제외됩니다.
 
 - **등록 불가** 또는 **완료 후 등록**에 마우스를 올리면 이유를 확인할 수 있습니다. 공식 기본 설정에서 선택한 항목을 모두 완료해야 합니다. Real Chat을 포함했다면 5,000자 이상이어야 합니다.
-- **집계 중**에는 공개 순위표를 1분마다 확인합니다. **월드 #**는 평균 디코드 기준 모델별 최고 기록 순위입니다. 같은 모델의 나머지 기록은 **개별 #**로 구분합니다. 평균 디코드가 없는 공개 기록은 **등록 완료**로 표시됩니다.
+- **집계 중**에는 공개 순위표를 1분마다 확인합니다. **월드 #**는 평균 디코드 기준 모델별 최고 기록 순위입니다. 같은 시리즈의 나머지 기록은 **모델 내 #**로 구분합니다. 평균 디코드가 없는 공개 기록은 **등록 완료**로 표시됩니다.
 - 순위 버튼에서 **확인**하면 해당 결과만 월드 랭킹에서 내립니다. PC의 측정 기록은 유지됩니다. GitHub 이력에는 공개본이 남을 수 있습니다.
 
 ## Publish a Truth Performance measurement
 
 Select **Publish → Confirm** on a measurement in the list or on its single-result screen. Connect GitHub first if prompted. Only the selected run’s metrics, hardware, engine and settings are shared with your account name. Answers, reasoning text, keys and paths are excluded.
 
-Complete all selected tasks using the official defaults. Real Chat requires at least 5,000 characters when included. Hover over a disabled button for the reason. **World #** ranks the best mean decode score per model. **Run #** ranks other measurements individually. Measurements without a mean decode score show **Published**. Select the rank and confirm to withdraw the result while keeping the local copy. GitHub history may retain previous versions.
+Complete all selected tasks using the official defaults. Real Chat requires at least 5,000 characters when included. Hover over a disabled button for the reason. **World #** ranks the best mean decode score per model. **In model #** gives the rank within the same model series. Measurements without a mean decode score show **Published**. Select the rank and confirm to withdraw the result while keeping the local copy. GitHub history may retain previous versions.

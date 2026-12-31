@@ -115,6 +115,67 @@ export function environmentFields(p,t){
   ['KV',p.kv||missing],[t('초안','Draft'),p.draft],[t('문맥 길이','Context'),p.context],[t('슬롯','Slots'),p.slots],
   ['CUDA',p.cuda],['CPU',hw.cpu||missing],['RAM',[hw.ram?fmt(hw.ram/2**30)+' GiB':null,hw.speed?hw.speed+' MT/s':null].filter(Boolean).join(' · ')||missing],['OS',hw.os||missing]]
 }
+// The signed report keeps its original strings. Derive the same comparison
+// labels for saved runs, public profiles and flat Performance submissions.
+function known(value){
+ const s=String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ')
+ return /^(unknown|—|n\/a)$/i.test(s)?'':s
+}
+function gpuLabels(raw){
+ const models=new Map(),memory=new Map()
+ let memoryKnown=true
+ for(const device of raw.split(/\s+\+\s+/)){
+  // Split devices before stripping each device's memory and driver fields.
+  const csv=device.match(/,\s*(\d+)\s*,\s*[\d.]+(?:\s*,.*)?$/)
+  const vram=device.match(/(\d+(?:\.\d+)?)\s*(MiB|GiB|GB)\b/i)
+  const text=device.split(/\s*[·•]|\s+\d+(?:\.\d+)?\s*(?:MiB|GiB|GB)\b/i)[0].replace(/,\s*\d+\s*,\s*[\d.]+(?:\s*,.*)?$/,'').trim()
+  const prefix=text.match(/^(\d+)\s*[×x]\s*/i),suffix=text.match(/\s+[×x]\s*(\d+)$/i)
+  const count=Number(prefix?.[1]||suffix?.[1]||1)
+  const name=known(text.replace(/^\d+\s*[×x]\s*|\s+[×x]\s*\d+$/gi,'').replace(/^(?:NVIDIA\s+)?GeForce\s+|^NVIDIA\s+/i,''))
+  if(!name)continue
+  const id=norm(name),unit=models.get(id)??{name,count:0}
+  unit.count+=count
+  models.set(id,unit)
+  const gb=vram?Math.round(Number(vram[1])/(vram[2].toLowerCase()==='mib'?1024:1)):csv?Math.round(Number(csv[1])/1024):0
+  // Unified memory belongs to the system, not a dedicated VRAM tier.
+  if(!gb||/^(?:Apple\s+)?M\d+\b/i.test(name))memoryKnown=false
+  else memory.set(gb,(memory.get(gb)||0)+count)
+ }
+ return {
+  GPU:[...models.values()].map(({name,count})=>name+(count>1?' ×'+count:'')).join(' + '),
+  VRAM:memoryKnown?[...memory].map(([gb,count])=>gb+' GB'+(count>1?' ×'+count:'')).join(' + '):''
+ }
+}
+const engineNames=new Map([['basalt','Basalt'],['basalt ogre','Basalt Ogre'],['strata','Strata'],['llama.cpp','llama.cpp'],['qalt','QALT']])
+export function rankingEnvironment(p){
+ const hw=p.hardware||p,hidden=p.capture==='private'||p.capture==='mixed'
+ const os=hidden?'':known(hw.os),raw=hidden?'':known(p.engine)
+ const version=raw.match(/\s+(v?\d+\.\d+\S*|K\d+(?:\.\d+)*)(?:\s.*)?$/i)
+ const engine=known(version?raw.slice(0,version.index):raw)
+ const ram=typeof hw.ram==='number'?Math.round(hw.ram/2**30):parseInt(hw.ram,10)
+ return {
+  OS:/\bwsl\d?\b|microsoft-standard-wsl/i.test(os)?'WSL':/windows/i.test(os)?'Windows':/ubuntu|debian|linux|fedora|arch |mint|centos/i.test(os)?'Linux':/mac\s?os|darwin/i.test(os)?'macOS':os,
+  ...gpuLabels(hidden?'':known(hw.gpu)),
+  Engine:engineNames.get(norm(engine))||engine,Version:hidden?'':known(p.version)||known(version?.[1]).replace(/^v/i,''),
+  CPU:hidden?'':known(hw.cpu),RAM:!hidden&&ram?ram+' GB':'',KV:hidden?'':known(p.kv),Draft:hidden?'':known(p.draft),
+  Quant:known(p.quant)?formatName(known(p.quant)):''
+ }
+}
+function absence(p,t){
+ return p.capture==='private'?t('비공개','Private'):p.capture==='mixed'?t('재개 시 환경 변경','Changed on resume'):t('미기록','Not recorded')
+}
+const environmentKeys=['OS','GPU','Engine']
+function environmentText(fields,p,t){
+ const engine=[fields.Engine,fields.Engine&&fields.Version].filter(Boolean).join(' ')
+ return [fields.OS,fields.GPU,engine].filter(Boolean).join(' · ')||t('환경 ','Environment ')+absence(p,t)
+}
+export function environmentPreview(p,t){
+ const fields=rankingEnvironment(p)
+ if(p.capture==='private'||p.capture==='mixed')return t('시스템 정보 ','System information ')+absence(p,t)
+ const source=environmentFields(p,t)[0][1]
+ const missing=absence(p,t)
+ return [source,'OS · '+(fields.OS||missing),'GPU · '+(fields.GPU||missing),t('엔진 · ','Engine · ')+([fields.Engine,fields.Version].filter(Boolean).join(' ')||missing)].filter(Boolean).join('   /   ')
+}
 export function rankingIdentity(record,t){
  const {profile,settings}=record.header
  const {base,edition,tag,bitsLabel}=modelParts(profile)
@@ -149,14 +210,15 @@ function emblem(p){
  for(const char of norm(family))index=(index*31+char.codePointAt(0))>>>0
  return emblems[index%emblems.length]
 }
-function treeOf(rows){
+function treeOf(rows,equipment){
  const root={children:new Map(),rows:[],path:[]}
  for(const r of rows){
   let node=root
   node.rows.push(r)
   const path=[...modelParts(r.header.profile).path]
   const p=r.header.profile
-  const hardware=[p.hardware?.gpu,p.engine,p.draft].filter(Boolean).join(' · ')
+  const {OS,GPU,Engine,Version,Draft}=equipment.get(r)
+  const hardware=[OS,GPU,Engine,Version,Draft].filter(Boolean).join(' · ')
   if(hardware)path.push(hardware)
   for(const name of path){
    const key=modelKey(name)
@@ -193,6 +255,9 @@ const familyId=r=>{
  const p=r.header.profile,key=modelKey(modelParts(p).main)
  return key==='unnamed-model'||/^qb\d+(-r\d+)?$/.test(key)?key+':'+(p.file?.sha||r.issue):key
 }
+// Rank and select representatives in the metric's natural direction. Reversing
+// a table moves already ranked rows, never a different run into first place.
+const higherWins=key=>!['tokens','perCorrect','tts','ttft','duration','size'].includes(key)
 // Secondary measurements select the displayed run without breaking shared places.
 function placed(rows,key){
  let place=0
@@ -201,8 +266,9 @@ function placed(rows,key){
   return {run,place}
  })
 }
-export function rankedRuns(rows,key,descending=true,secondary=null){
- const measured=(r,k)=>k&&!r.failures?.[k]&&Number.isFinite(value(r,k))
+const measured=(r,k)=>k&&!r.failures?.[k]&&Number.isFinite(value(r,k))
+export function rankedRuns(rows,key,secondary=null){
+ const descending=higherWins(key)
  const ordered=rows.filter(r=>measured(r,key)).sort((a,b)=>{
   const delta=(value(a,key)-value(b,key))*(descending?-1:1)
   if(delta)return delta
@@ -215,7 +281,7 @@ export function rankedRuns(rows,key,descending=true,secondary=null){
  return {ordered,groups,leaders}
 }
 export function modelPlaces(rows,key,secondary){
- const {groups,leaders}=rankedRuns(rows,key,true,secondary)
+ const {groups,leaders}=rankedRuns(rows,key,secondary)
  const result=new Map()
  for(const {run,place} of leaders){
   for(const item of placed(groups.get(familyId(run)),key)){
@@ -269,35 +335,50 @@ export async function rankings(host,read,actions={}){
  if(!Array.isArray(records))throw Error('Invalid rankings')
  const ok=records.filter(x=>!x.flags.length)
  const badges=speed?new Map(records.map(r=>[r.key,r.source])):new Map(aggregate(ok).map(r=>[r.key,r.level]))
- const root=treeOf(records)
  const all=t('전체 모델','All models')
  const search=t('모델명, 양자화, 기여자 검색','Search model, format or contributor')
  const unique=f=>options([...new Set(records.map(f).filter(Boolean))].sort())
  const filter=(id,title,items)=>'<select id="'+id+'" aria-label="'+title+'">'+option(['',title])+items+'</select>'
+ // Keep a consistent display spelling without combining different engines.
+ const spellings=new Map()
+ const canonical=(k,v)=>{
+  const id=k+':'+norm(v)
+  if(!spellings.has(id))spellings.set(id,v)
+  return spellings.get(id)
+ }
  const equipment=new Map(records.map(r=>{
-  const p=r.header.profile,hw=p.hardware||{}
-  const gpu=hw.gpu||'',os=hw.os||''
-  const vram=gpu.match(/([\d.]+)\s*(MiB|GiB|GB)\b/i)
-  const gb=vram?Math.round(Number(vram[1])/(vram[2].toLowerCase()==='mib'?1024:1)):0
-  const ram=typeof hw.ram==='number'?Math.round(hw.ram/2**30):parseInt(hw.ram,10)
-  const engine=(p.engine||'').replace(/\s+(?:v?\d+\.\d+.*|K\d+(?:\.\d+)*)$/i,'')
-  const fields={
-   OS:/windows/i.test(os)?'Windows':/ubuntu|debian|linux|fedora|arch |mint|centos/i.test(os)?'Linux':/macos|darwin/i.test(os)?'macOS':os,
-   Engine:/^basalt$/i.test(engine)?'Basalt':engine,Version:p.version||p.engine?.match(/\bK\d+(?:\.\d+)*$|\d+\.\d+[.\d]*/i)?.[0],
-   GPU:gpu.split(/\s*[·•]|\s+\d+(?:\.\d+)?\s*(?:MiB|GiB|GB)\b/i)[0].replace(/^NVIDIA (GeForce )?/i,'').trim(),
-   VRAM:gb?gb+' GB':'',CPU:hw.cpu,RAM:ram?ram+' GB':'',KV:p.kv,Draft:p.draft,Quant:p.quant
-  }
-  const systemFields=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,p.capture==='private'||!v||/^(Unknown|—)$/i.test(v)?'':String(v)]))
-  for(const [key,value] of Object.entries(r.conditions||{}))systemFields[key]=value==null?'':String(value)
-  return [r,systemFields]
+  const fields=rankingEnvironment(r.header.profile)
+  for(const k of environmentKeys)fields[k]=canonical(k,fields[k])
+  if(!fields.Quant&&!r.header.profile.quant)fields.Quant=modelParts(r.header.profile).quant
+  if(!speed)fields.Effort=reasoningLabel(r.header.settings,t,r.header.profile)
+  for(const [key,value] of Object.entries(r.conditions||{}))fields[key]=value==null?'':String(value)
+  return [r,fields]
  }))
- const specs={OS:'OS',Engine:t('엔진','Engine'),Version:t('엔진 버전','Engine version'),GPU:'GPU',VRAM:'VRAM',CPU:'CPU',RAM:'RAM',KV:'KV',Draft:t('초안','Draft'),Quant:t('양자화','Quantization')}
+ const root=treeOf(records,equipment)
+ const specs={OS:'OS',Engine:t('엔진','Engine'),Version:t('엔진 버전','Engine version'),GPU:'GPU',VRAM:'VRAM',CPU:'CPU',RAM:'RAM',KV:'KV',Draft:t('초안','Draft'),Quant:t('양자화','Quantization'),Effort:t('추론 강도','Reasoning effort')}
  if(speed){delete specs.KV;delete specs.Draft;Object.assign(specs,{Preset:t('측정 설정','Preset'),Effort:t('추론 요청','Reasoning effort'),Thinking:t('생각 모드','Thinking'),Temp:t('온도','Temperature'),TopP:'Top-P',TopK:'Top-K',MinP:'Min-P',MaxTokens:'Max tokens',Seed:'Seed'})}
  const specKeys=Object.keys(specs)
- const hardwareFilters=specKeys.map(k=>{
-  const list=[...new Set(records.map(r=>equipment.get(r)[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
-  return filter('filter'+k,t('전체 ','All ')+specs[k],list.map(v=>option([v,specs[k]+' · '+v])).join('')+option(['__missing',t('미기록','Not recorded')]))
- }).join('')
+ const systemKeys=['OS','GPU','Engine','Version','CPU','RAM','VRAM','KV','Draft']
+ function facet(r,k){
+  const v=equipment.get(r)[k]
+  if(v)return v
+  const capture=r.header.profile.capture
+  return systemKeys.includes(k)&&capture==='private'?'__private':systemKeys.includes(k)&&capture==='mixed'?'__mixed':'__missing'
+ }
+ const unavailable=[['__missing',t('미기록','Not recorded')],['__private',t('비공개','Private')],['__mixed',t('재개 시 환경 변경','Changed on resume')]]
+ function hardwareFilter(k){
+  const values=new Set(records.map(r=>facet(r,k)))
+  const list=[...values].filter(v=>!unavailable.some(([key])=>key===v)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))
+  const choices=list.map(v=>option([v,specs[k]+' · '+v]))
+  for(const [key,label] of unavailable)if(values.has(key))choices.push(option([key,specs[k]+' · '+label]))
+  return filter('filter'+k,t('전체 ','All ')+specs[k],choices.join(''))
+ }
+ const hardwareFilters=specKeys.filter(k=>!environmentKeys.includes(k)).map(hardwareFilter).join('')
+ function setEnvironment(control,key,v){
+  v=canonical(key,v)
+  if(v&&![...control.options].some(o=>o.value===v))control.add(new Option(specs[key]+' · '+v,v))
+  control.value=v
+ }
  const sliders=icon('M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z')
  const down=icon('M5 9l7 7 7-7'),person=icon('M3 21a9 8 0 0 1 18 0ZM12 2a4.5 4.5 0 1 0 .01 0')
  const compareIcon=icon('M3 3h13v13H3zM8 16v5h13V8h-5')
@@ -330,8 +411,14 @@ export async function rankings(host,read,actions={}){
  ${filter('rkUser',nick,users.map(v=>option([v,'@'+records.find(r=>norm(r.user)===v).user])).join(''))}
  <label class="rkSearch">${icon('M17 17l4 4M10.5 3a7.5 7.5 0 1 0 .01 0')}<input type="search" placeholder="${search}" aria-label="${search}"></label>
  <button id="rkReset" title="${t('비교 선택, 검색, 필터, 정렬 초기화','Reset selections, search, filters and sorting')}">${icon('M3 4v6h6M3.5 10a9 9 0 1 1 .5 6')}${t('초기화','Reset')}</button>
- <button id="rkToggle" aria-expanded="false" aria-controls="rkFilters">${sliders}<span>${t('필터','Filters')}</span></button>
+ <button id="rkToggle" aria-expanded="false" aria-controls="rkFilters">${sliders}<span>${t('상세 필터','More filters')}</span></button>
  </div>
+ <div class="rkEnvironment" role="group" aria-label="${t('측정 환경','Run environment')}">
+  <div class="rkPresets"><button id="rkAny">${t('전체 환경','All environments')}</button><button id="rkMine">${t('내 환경','My environment')}</button></div>
+  ${environmentKeys.map(hardwareFilter).join('')}
+  <button id="rkSave" hidden>${t('내 환경으로 저장','Save as mine')}</button>
+ </div>
+ <div class="rkEnvNotice" role="status" hidden></div>
  <div class="rkViews">
  ${leaders?leaderTabs(leaders,activeSection,t):''}
  <div class="rkOrder rkMetrics" ${leaders&&actions.section?'hidden':''}>${modesView.slice(0,actions.section?1:3).map((v,i)=>'<button data-view="'+i+'">'+v+'</button>').join('')}</div>
@@ -339,7 +426,7 @@ export async function rankings(host,read,actions={}){
  ${speed?field('rkPrefill',t('프리필 길이','Prefill length'),pre)+drop('rkParallel',parallel,[['',parallel],...[1,2,4,8,16].map(n=>['c'+n,parallel+' ×'+n])]):''}
  <div class="rkSort"><select id="sortBy" aria-label="${t('순위 기준','Rank by')}"></select><button id="reverse"></button></div>
  </div></div>
- <div class="rkSummary"><button id="rkGroup" aria-pressed="true"></button><span class="rkBasis"></span><button id="rkStatsUser" hidden></button></div>
+ <div class="rkSummary"><button id="rkGroup" aria-pressed="true"></button><span class="rkScope"></span><span class="rkBasis"></span><span class="rkCoverage"></span><button id="rkStatsUser" hidden></button></div>
  <nav id="rkTree" hidden aria-label="${pick}"></nav>
  <div id="rkFilters" hidden>
  <div class="rkTools">
@@ -359,6 +446,82 @@ export async function rankings(host,read,actions={}){
  let selected=root,serial=0,comparison=new Map(),current=[],descending=true,busy=false
  const panel=el('#rkPanel'),watch=el('#watch'),filters=el('#rkFilters'),query=el('.rkSearch input')
  const user=el('#rkUser'),picker=el('#rkPicker'),select=el('#rkSelect')
+ const envControls=environmentKeys.map(k=>el('#filter'+k))
+ const allFilters=[...envControls,...filters.querySelectorAll('select,input')]
+ // A saved selection is a local view preference. Never put it in a report.
+ const preference='truth:ranking:environment:1'
+ const mine=el('#rkMine'),save=el('#rkSave'),any=el('#rkAny')
+ const note=el('.rkEnvNotice')
+ let localChoice=null,presetSerial=0
+ function message(text){
+  presetSerial++
+  mine.disabled=false
+  note.hidden=!text;note.textContent=text
+ }
+ function remembered(){
+  try{
+   const value=JSON.parse(localStorage.getItem(preference)||'null')
+   if(environmentKeys.some(k=>value?.[k])&&environmentKeys.every(k=>typeof value?.[k]==='string'))return value
+  }catch{}
+  return localChoice
+ }
+ const chosen=()=>Object.fromEntries(environmentKeys.map((k,i)=>[k,envControls[i].value]))
+ function updatePresets(){
+  const current=chosen(),preset=remembered()
+  const clear=envControls.every(s=>!s.value)
+  for(const control of envControls){
+   control.dataset.active=String(!!control.value)
+   control.title=control.selectedOptions[0]?.text||''
+  }
+  const active=!!preset&&environmentKeys.every(k=>norm(current[k])===norm(preset[k]))
+  any.setAttribute('aria-pressed',String(clear))
+  mine.setAttribute('aria-pressed',String(active))
+  mine.title=preset?environmentKeys.map(k=>preset[k]).filter(Boolean).join(' · '):t('내 환경 선택','Choose my environment')
+  save.hidden=clear||active||envControls.some(s=>unavailable.some(([key])=>key===s.value))
+ }
+ any.onclick=()=>{
+  message('')
+  for(const sel of envControls)sel.value=''
+  show()
+ }
+ save.onclick=()=>{
+  const preset=chosen()
+  try{
+   localStorage.setItem(preference,JSON.stringify(preset))
+   message(t('이 기기에만 저장했습니다.','Saved on this device only.'))
+  }catch{message(t('이 기기에 환경을 저장할 수 없습니다.','Cannot save this preference on this device.'))}
+  updatePresets()
+ }
+ mine.onclick=async()=>{
+  const ticket=++presetSerial
+  let preset=remembered()
+  if(!preset&&actions.lastEnvironment){
+   mine.disabled=true
+   try{
+    const profile=await actions.lastEnvironment()
+    if(ticket!==presetSerial||!host.isConnected)return
+    if(profile){
+     const {OS,GPU}=rankingEnvironment(profile)
+     if(OS||GPU)preset=localChoice={OS,GPU,Engine:''}
+    }
+   }catch{
+    if(ticket!==presetSerial)return
+    message(t('측정 이력을 읽지 못했습니다. 조건을 직접 선택하세요.','Could not read local runs. Select your environment manually.'))
+    return
+   }finally{if(ticket===presetSerial)mine.disabled=false}
+  }
+  if(!preset){
+   message(t('OS, GPU, 엔진 중 원하는 항목을 고른 다음 ‘내 환경으로 저장’을 누르세요.','Pick an OS, GPU or engine, then select “Save as mine”.'))
+   envControls[0].focus({preventScroll:true})
+   return
+  }
+  // A missing option must yield zero matches, never a broader ranking.
+  for(const [i,key] of environmentKeys.entries()){
+   setEnvironment(envControls[i],key,preset[key])
+  }
+  message(preset===localChoice?t('최근 로컬 측정 환경을 적용했습니다.','Using the latest local measurement.'):t('이 기기에 저장한 환경을 적용했습니다.','Using your saved environment.'))
+  show()
+ }
  const runId=r=>speed?(r.id||r.original||stable([r.model,r.quant,r.date,r.gpu,r.draft,r.avg,r.tokens])):r.issue
  const available=new Map(records.map(r=>[runId(r),r]))
  for(const id of saved.ids||[]){
@@ -367,6 +530,8 @@ export async function rankings(host,read,actions={}){
  }
  let candidates=[],companionKey=null
  const expanded=new Map()
+ const display=list=>descending===higherWins(order.value)?list:[...list].reverse()
+ let overall=null
  const scoreText=(r,k)=>k==='accuracy'?pct(r.accuracy):metric(r,k)||'—'
  function pickerOpen(on){
   picker.hidden=!on
@@ -450,13 +615,17 @@ export async function rankings(host,read,actions={}){
  let combined=true,view=actions.section||leaders?0:saved.view??1
  if(leaders){
   bindLeaders(host,actions.onLeader)
-  if(saved.filters){
+ }
+ if(saved.filters){
    const state=saved.filters
    query.value=state.search
    combined=state.combined
    for(const [id,val] of state.values){
     const control=el('#'+id)
-    control.value=val
+    if(!control)continue
+    const key=environmentKeys[envControls.indexOf(control)]
+    if(key)setEnvironment(control,key,val)
+    else control.value=val
     if(control.selectedIndex===-1)control.selectedIndex=0
    }
    for(const part of state.path){
@@ -464,7 +633,6 @@ export async function rankings(host,read,actions={}){
     if(!next)break
     selected=next
    }
-  }
  }
  if(decode)decode.value=saved.dec||dec[0]
  if(speed){prefill.value=saved.pre||'p16';parallelism.value=saved.cc||''}
@@ -475,7 +643,7 @@ export async function rankings(host,read,actions={}){
   const keys=c?[c,'each'+c.slice(1)]:[...(view!==2?[primary()]:[]),...(view!==0?[secondary()]:[]),...(speed?['ttft']:Object.keys(col).filter(k=>!['accuracy',...dec].includes(k)))]
   order.innerHTML=keys.map(k=>option([k,t('정렬 · ','Sort · ')+col[k]])).join('')
   if(keys.includes(preferred))order.value=preferred
-  descending=speed?order.value!=='ttft':['accuracy','outputRate','inputRate','decode','prefill'].includes(order.value)
+  descending=higherWins(order.value)
  }
  sorts(actions.section||leaders?'accuracy':saved.sort)
  if(!actions.section&&!leaders&&saved.sort===order.value)descending=saved.descending
@@ -498,8 +666,8 @@ export async function rankings(host,read,actions={}){
   const invalid=!min.validity.valid||!max.validity.valid||lo>hi
   const c=parallelism?.value
   const second=c?(k===c?'each'+c.slice(1):c):view===1?(k===primary()?secondary():k===secondary()?primary():null):null
-  if(leaders)saved.filters={search:query.value,path:selected.path,combined,
-   values:[user,...filters.querySelectorAll('select,input')].map(control=>[control.id,control.value])}
+  saved.filters={search:query.value,path:selected.path,combined,
+   values:[user,...allFilters].map(control=>[control.id,control.value])}
   if(!actions.section)Object.assign(saved,{view,dec:decode.value,pre:prefill?.value,cc:c,sort:k,descending})
   if(decode)decode.hidden=!!c||view===(speed?2:0)
   if(prefill)prefill.hidden=!!c||view===0
@@ -510,31 +678,47 @@ export async function rankings(host,read,actions={}){
    ?t('정답 수 / ','Correct / ')+records[0].total+t('문항',' questions')
    :c?col[k]:[k,second].includes('outputRate')?t('합산 출력은 동시 요청 포함','Total output includes concurrent requests'):''
   const match=(sel,v)=>!el(sel).value||el(sel).value===v
-  const rows=selected.rows.filter(r=>{
+  const activeEnv=environmentKeys.filter((_,i)=>envControls[i].value)
+  const advanced=specKeys.filter(key=>!environmentKeys.includes(key)&&el('#filter'+key).value)
+  const pool=selected.rows.filter(r=>{
    const p=r.header.profile
    const gb=Number(size(p).toFixed(2))
    if(login&&norm(r.user)!==login)return false
    if(invalid||((min.value||max.value)&&!(gb>=lo&&gb<=hi)))return false
    const text=norm([model(p),p.name,modelParts(p).family,p.draft,p.engine,p.hardware?.gpu,...Object.values(equipment.get(r)),p.hardware?.os,p.file?.sha,r.user,schedule(r.header.settings)].join(' '))
    const compact=searchKey(text)
-   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&specKeys.every(key=>match('#filter'+key,equipment.get(r)[key]||'__missing'))
+   return (level==='review'?r.flags.length:!r.flags.length&&(!level||badges.get(r.key)===level))&&words.every(([w,q])=>text.includes(w)||(q&&compact.includes(q)))&&match('#filterMode',mode(r.header))&&match('#filterSchedule',schedule(r.header.settings))&&advanced.every(key=>match('#filter'+key,facet(r,key)))
   })
-  const upper=selected===root||new Set(rows.map(familyId)).size>1
+  const rows=pool.filter(r=>activeEnv.every(key=>match('#filter'+key,facet(r,key))))
+  const upper=selected===root||rows.length>1
   groupToggle.hidden=!upper
   groupToggle.setAttribute('aria-pressed',String(combined))
   groupToggle.textContent=combined?t('모델별 1위','Model leaders'):t('개별 기록','Individual runs')
   const combine=combined&&upper
   companionKey=second
   const tieKey=second||(k==='accuracy'?decode?.value:k==='avg'?'p16':null)
-  const {ordered,groups:variants,leaders:topRuns}=rankedRuns(rows,k,descending,tieKey)
-  candidates=ordered
-  current=(combine?topRuns:placed(ordered,k)).map(({run,place})=>({
+  const {ordered,groups:variants,leaders:topRuns}=rankedRuns(rows,k,tieKey)
+  updatePresets()
+  candidates=display(ordered)
+  current=display(combine?topRuns:placed(ordered,k)).map(({run,place})=>({
    ...run,place,children:combine?variants.get(familyId(run)):[run]
   }))
+  const narrowed=!!(raw||login||selected!==root||allFilters.some(control=>control.value))
+  const scopeLabel=narrowed?t('조건 내 순위','Filtered rank'):t('전체 순위','Overall rank')
+  if(narrowed&&level!=='review'&&(overall?.metric!==k||overall.secondary!==tieKey)){
+   overall={metric:k,secondary:tieKey,places:modelPlaces(ok,k,tieKey)}
+  }
+  const missingKeys=activeEnv.filter(key=>!unavailable.some(([v])=>v===el('#filter'+key).value))
+  const forCoverage=activeEnv.length?missingKeys:environmentKeys
+  const eligible=pool.filter(r=>measured(r,k))
+  const missing=eligible.filter(r=>forCoverage.some(key=>!equipment.get(r)[key])).length
+  el('.rkScope').textContent=scopeLabel+' · '+col[k]+' · '+(ordered.length===1?t('단독 기록','Only run'):t('기록 '+ordered.length+'건',ordered.length+' runs'))
+  el('.rkCoverage').textContent=missing?t('환경 선택 전 정보 부족 '+missing+' / '+eligible.length,'Incomplete before filtering '+missing+' / '+eligible.length):''
+  el('.rkCoverage').title=t('환경 선택 전, 해당 정보가 없는 측정 기록 수','Runs missing these fields before environment filtering')+' · '+forCoverage.map(key=>specs[key]).join(', ')
   const stats=el('#rkStatsUser')
   stats.hidden=!login
   if(login){
-   const gpus=new Set(ordered.map(r=>r.header.profile.hardware?.gpu).filter(Boolean))
+   const gpus=new Set(ordered.map(r=>equipment.get(r).GPU).filter(Boolean))
    stats.textContent='@'+login+' · '+t('기록 ','Runs ')+ordered.length+' · '+t('모델 ','Models ')+variants.size+' · GPU '+gpus.size+' ×'
    stats.title=[...gpus].join(' / ')
   }
@@ -543,14 +727,17 @@ export async function rankings(host,read,actions={}){
   const peak=current.reduce((max,r)=>Math.max(max,value(r,k)||0),0)
   const body=current.map((r,i)=>{
    const p=r.header.profile,v=value(r,k),place=r.place
-   const tier=cardTier(place),line=tier==='line'
+   const tier=narrowed&&ordered.length===1?'medium':cardTier(place),line=tier==='line'
    const owner='@'+r.user
    const {name:variantName,main,tag,bitsLabel}=modelParts(p)
    const name=combine?main:variantName
    const expandable=r.children.length>1
-   const branch=t('하위 순위','Rankings')+' ('+r.children.length+')'
+   const branch=t('기록 ','Runs ')+r.children.length+t('건','')
    const loopLabel=r.loops?t('반복 실패 ','Loops ')+r.loops:''
-   const info=speed?[tag,r.configLabel,p.hardware?.gpu,p.engine,p.draft]:[tag,loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
+   const fields=equipment.get(r.children[0])
+   const original=narrowed&&level!=='review'&&overall?.places.get(r.issue)
+   const reference=original?(original.world?t('전체 #','Overall #')+original.world:t('전체 기준 모델 내 #','Series across all runs #')+original.local):''
+   const info=speed?[tag,r.configLabel,fields.Draft]:[tag,mode(r.header),loopLabel,k==='size'?null:metric(r,'size'),k==='tokens'?null:metric(r,'tokens')]
    if(!speed&&(p.capture||r.header.settings?.extra?.reasoning_effort||r.header.settings?.extra?.chat_template_kwargs))info.splice(1,0,t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
    if(name!==variantName)info.unshift(variantName.startsWith(name)?variantName.slice(name.length).replace(/^[- ·]+/,''):variantName)
    const companion=second?col[second]+' '+scoreText(r,second):''
@@ -561,10 +748,11 @@ export async function rankings(host,read,actions={}){
    const small=k!=='accuracy'
    return `<article class="rkEntry" data-row="${i}" data-tier="${tier}">
     <div class="rkRow" data-branch="${expandable}">
-    <b class="rkPlace" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
+    <b class="rkPlace" aria-label="${esc(scopeLabel+' #'+place)}" data-length="${String(place).length}">${place?'#'+place:'—'}</b>
     <div class="rkShield" aria-hidden="true">${emblem(p)}</div>
     <div class="rkName"><div class="rkTitle" data-long="${name.length>30}"><strong title="${esc(model(p))}">${esc(name)}</strong>${!line&&bitsLabel?'<b>'+esc(bitsLabel)+'</b>':''}</div>
     <div class="${line?'rkInline':'rkStats'}">${speed||line?'':scheduleTag(r.header.settings)}${info.filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('')}</div>
+    <div class="rkEnvironmentLine">${reference?'<b>'+esc(reference)+'</b> ':''}${esc(environmentText(fields,p,t))}</div>
     ${line?'':`<div class="rkGauge"><i style="width:${fraction||0}%"></i></div>`}</div>
     <div class="rkAccuracy${small?' compact':''}" aria-label="${esc(col[k]+' '+score)}" title="${esc(col[k]+' · '+score+' · '+counts(r))}"><b>${esc(score)}</b>${line&&!companion&&!leaders?'':'<span>'+esc(caption)+'</span>'}</div>
     <div class="rkGo">
@@ -580,7 +768,7 @@ export async function rankings(host,read,actions={}){
    if(item.children.length>1&&expanded.has(familyId(item)))details(row,row.querySelector('.rkVariants'),item.children)
   }
   const num=[...filters.querySelectorAll('select:not(#sortBy),input')].filter(s=>s.value).length
-  el('#rkToggle span').textContent=t('필터','Filters')+(num?' · '+num:'')
+  el('#rkToggle span').textContent=t('상세 필터','More filters')+(num?' · '+num:'')
   comparisonLabel()
  }
 
@@ -640,11 +828,13 @@ export async function rankings(host,read,actions={}){
     [t('스트리밍','Streaming'),yes(x.stream)]
    ])+block(t('실행 환경','Environment'),environmentFields(p,t))
  }
- function runLine(r,place){
+ function runLine(r,place,only){
   const p=r.header.profile,k=order.value
-  const badge=place<=3?place:'line'
+  const badge=!only&&place<=3?place:'line'
   const issue=speed?r.original:r.issue
-  const meta=speed?[r.configLabel,r.gpu,r.engine,r.draft,r.date]:[mode(r.header),p.hardware?.gpu,p.engine]
+  const fields=equipment.get(r)
+  const meta=speed?[r.configLabel,fields.Draft,r.date]:[mode(r.header)]
+  meta.push(environmentText(fields,p,t))
   if(!speed)meta.unshift(t('추론 ','Reasoning ')+reasoningLabel(r.header.settings,t,r.header.profile))
   if(issue)meta.unshift(t('제출 #','Submission #')+issue)
   const caption=companionKey?col[companionKey]+' '+scoreText(r,companionKey):k==='accuracy'?counts(r):col[k]
@@ -659,28 +849,45 @@ export async function rankings(host,read,actions={}){
     ${pickButton(r.issue,false)}<button class="rkBench">${bench}</button>
    </div><div class="rkConfigBox" hidden></div></div>`
  }
- function standings(box,group,edition){
+ function standings(box,group,axis=''){
   const id=familyId(group[0]),k=order.value
+  const axes=[['',t('전체 기록','All runs')],['model',t('모델별','Variants')],['OS',t('OS별','OS')],['GPU',t('GPU별','GPU')],['Engine',t('엔진별','Engines')],['Quant',t('양자화별','Quantization')]]
+  if(!axes.some(([key])=>key===axis))axis=''
+  expanded.set(id,axis)
+  const tabs=axes.map(([key,label])=>'<button data-axis="'+key+'" aria-pressed="'+(key===axis)+'">'+label+'</button>').join('')
   const branches=Map.groupBy(group,r=>baseId(r.header.profile))
   const sameBase=new Set(group.map(r=>modelKey(modelParts(r.header.profile).base))).size===1
-  const label=list=>{
-   const {name,edition:kind,base,main}=modelParts(list[0].header.profile)
+  const variant=list=>{
+   const {name,edition,base,main}=modelParts(list[0].header.profile)
    const detail=sameBase?'':base===main?t('크기 미표기','Size unspecified'):base.startsWith(main)?base.slice(main.length).replace(/^[- ·]+/,''):base
-   return [detail,kind||t('원본','Original')].filter(Boolean).join(' · ')||name
+   return [detail,edition||t('원본','Original')].filter(Boolean).join(' · ')||name
   }
-  if(!branches.has(edition))edition=''
-  expanded.set(id,edition)
-  const subset=edition?branches.get(edition):group
-  const branch=(key,title,count)=>'<button data-edition="'+esc(key)+'" aria-pressed="'+(key===edition)+'">'+esc(title)+' <small>'+count+'</small></button>'
-  const tabs=branches.size>1?'<div class="rkSubNav">'+branch('',t('전체','All'),group.length)+[...branches].map(([key,list])=>branch(key,label(list),list.length)).join('')+'</div>':''
-  const averages=speed?[]:[...branches].flatMap(([key,list])=>{
-   if(edition&&key!==edition)return []
+  const averages=speed?[]:[...branches.values()].flatMap(list=>{
    const avg=highestBitAverage(list)
-   return avg?[esc(label(list))+' · '+avg.bits+t('비트 ','-bit ')+pct(avg.accuracy)]:[]
+   return avg?[esc(variant(list))+' · '+avg.bits+t('비트 ','-bit ')+pct(avg.accuracy)]:[]
   })
-  box.innerHTML=`<div class="rkDetailHead"><strong>${esc(modelParts(group[0].header.profile).main)} ${t('내부 순위','rankings')} <small>${esc(col[k])} ${descending?'↓':'↑'}</small></strong><button class="rkDismiss" aria-label="${t('닫기','Close')}">×</button></div>
-   ${tabs}<div class="rkStandings">${placed(subset,k).map(({run,place})=>runLine(run,place)).join('')}</div>
-   ${averages.length?'<div class="rkAverages">'+t('최고 비트 평균 정답률','Highest-bit mean accuracy')+'　'+averages.join('　 / 　')+'</div>':''}`
+  const lines=list=>display(placed(list,k)).map(({run,place})=>runLine(run,place,list.length===1)).join('')
+  let content
+  if(!axis)content=lines(group)
+  else{
+   const groups=axis==='model'?branches:Map.groupBy(group,r=>facet(r,axis))
+   content=display([...groups]).map(([key,list])=>{
+    const best=list[0],p=best.header.profile,fields=equipment.get(best)
+    const title=axis==='model'?variant(list):unavailable.find(([v])=>v===key)?.[1]||key
+    const summary=[axis==='model'?'':modelParts(p).name,axis==='Quant'?'':fields.Quant,
+     environmentText(fields,p,t),speed?best.configLabel:mode(best.header)].filter(Boolean).join(' · ')
+    const count=list.length===1?t('단독 기록','Only run'):t(list.length+'건',list.length+' runs')
+    return `<details class="rkBucket"><summary>
+     <span><strong>${esc(title)}</strong> <small>${count}</small></span>
+     <span class="rkBest">${t('최고','Best')} <b>${esc(scoreText(best,k))}</b>${down}</span>
+     <span class="rkWinner">${esc(summary)}</span></summary>
+     <div class="rkBucketRuns">${lines(list)}</div></details>`
+   }).join('')
+  }
+  box.innerHTML=`<div class="rkDetailHead"><strong>${esc(modelParts(group[0].header.profile).main)} · ${t('모델 내 순위','Series rank')} <small>${esc(col[k])} ${descending?'↓':'↑'} · ${t(group.length+'건',group.length+' runs')}</small></strong><button class="rkDismiss" aria-label="${t('닫기','Close')}">×</button></div>
+   <div class="rkSubNav" role="group" aria-label="${t('기록 분류','Group runs by')}">${tabs}</div>
+   <div class="rkStandings">${content}</div>
+   ${!axis&&averages.length?'<div class="rkAverages">'+t('최고 비트 평균 정답률','Highest-bit mean accuracy')+'　'+averages.join('　 /　')+'</div>':''}`
  }
  function details(row,button,group){
   const box=row.querySelector('.rkDetails'),id=familyId(group[0])
@@ -714,10 +921,10 @@ export async function rankings(host,read,actions={}){
   if(!btn)return
   const row=btn.closest('[data-row]'),r=current[+row.dataset.row]
   const run=btn.closest('.rkRun'),record=run&&byIssue.get(Number(run.dataset.issue))
-  if(btn.hasAttribute('data-edition')){
+  if(btn.hasAttribute('data-axis')){
    const box=row.querySelector('.rkDetails')
-   standings(box,r.children,btn.dataset.edition)
-   box.querySelector('[aria-pressed=true][data-edition]')?.focus({preventScroll:true})
+   standings(box,r.children,btn.dataset.axis)
+   box.querySelector('[aria-pressed=true][data-axis]')?.focus({preventScroll:true})
   }else if(btn.dataset.user){
    user.value=btn.dataset.user;query.value='';show()
    el('.rkSummary').scrollIntoView({block:'nearest'})
@@ -747,7 +954,8 @@ export async function rankings(host,read,actions={}){
  el('#clearSize').onclick=()=>{min.value=max.value='';show()}
  el('#rkReset').onclick=()=>{
   comparison.clear();expanded.clear()
-  filters.querySelectorAll('select').forEach(s=>s.selectedIndex=0)
+  allFilters.forEach(s=>s.value='')
+  message('')
   query.value=min.value=max.value=''
   pickerOpen(false)
   user.value=''
@@ -767,7 +975,7 @@ export async function rankings(host,read,actions={}){
   tree()
   show()
  }
- for(const control of [query,min,max,...filters.querySelectorAll('select:not(#sortBy)')])control.oninput=show
+ for(const control of [query,...allFilters])control.oninput=()=>{if(envControls.includes(control))message('');show()}
  tree();show()
  }catch(e){host.textContent=t('랭킹을 불러오지 못했습니다.','Could not load rankings.')+' '+String(e)}
 }

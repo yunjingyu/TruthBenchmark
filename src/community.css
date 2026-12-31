@@ -3,6 +3,7 @@ dialog.rankDialog{width:min(1190px,96vw)}.cm .pair.cmGrid{display:grid;grid-temp
 .worldBanner{font-weight:800;display:flex;gap:10px;align-items:center;color:#52e7c6;padding:16px 18px;background:linear-gradient(115deg,#0b3431,#13232c);border:1px solid #34655e;border-radius:12px;letter-spacing:.035em}
 .worldBanner b{color:var(--text,#eff9f7);font-size:13px}.worldInvite p{line-height:1.65;margin:0}.worldInvite .flow{justify-content:flex-end}
 .worldJoin [hidden],.cm [hidden]{display:none!important}.cm #cs-login,.cm #worldStatus{user-select:text;color:#53eaca;overflow-wrap:anywhere}
+.rankPreview{display:block;line-height:1.65;padding:10px 12px;background:#082e29;color:#cbf8eb;border-left:3px solid #2cd2ad;border-radius:5px;overflow-wrap:anywhere;white-space:pre-line}
 .worldJoin select,.worldInvite select{max-width:100%}#worldRun{overflow-wrap:anywhere}#worldRun p{margin:0;line-height:1.6}#worldRun details{white-space:pre-wrap;max-height:32vh;overflow:auto;user-select:text}#worldRun #worldStatus:empty{display:none}#savedChoice{max-width:100%}
 .cm details summary{cursor:pointer}.cm details .stack{margin-top:10px}.cm input{min-width:0}
 

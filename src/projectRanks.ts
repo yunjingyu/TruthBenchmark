@@ -63,7 +63,7 @@ export class ProjectRanks {
    else if(place.local){
     state='ranked'
     label=place.world?t('월드 ','World ')+'#'+place.world:t('모델 내 ','In model ')+'#'+place.local
-    hint+=' · '+t('문제집 정답률 · 모델 내 ','Pack accuracy · within model ')+'#'+place.local
+    hint+=' · '+t('전체 환경 · 문제집 정답률 · 모델 내 ','All environments · pack accuracy · within model ')+'#'+place.local
     if(place.world)hint+=' · '+t('월드 ','World ')+'#'+place.world
    }else label=t('순위 미확인','Unavailable')
   }else if(submitting(run.id))label=t('등록 대기','Pending')

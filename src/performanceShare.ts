@@ -1,7 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
 import {signIn,connectedAccount,privateSystem} from './community'
-import {modelPlaces} from './community/rank.mjs'
+import {modelPlaces,environmentPreview} from './community/rank.mjs'
 import {Result,good,rate,summary,recordedSettings,tasks,menu,removePerformance} from './performanceRun'
 
 type Public=Record<string,any>
@@ -164,7 +164,7 @@ export class PerformanceRanks {
    if(place){
     state='ranked'
     text=place.world?t('월드 ','World ')+'#'+place.world:t('모델 내 ','In model ')+'#'+place.local
-    hint=t('평균 디코드 · 모델 내 ','Mean decode · within model ')+'#'+place.local
+    hint=t('전체 환경 · 평균 디코드 · 모델 내 ','All environments · mean decode · within model ')+'#'+place.local
     if(place.world)hint+=' · '+t('월드 ','World ')+'#'+place.world
    }else{text=t('등록 완료','Published');hint=t('평균 디코드를 측정하지 않은 기록입니다.','Mean decode was not measured.')}
   }else if(linked){
@@ -193,6 +193,7 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
  const remote=el('Remote'),local=el('Local'),cancel=el('Cancel'),close=d.querySelector<HTMLButtonElement>('#closeModal')!
  const live=()=>root.isConnected&&d.open
  let login='',match:Entry|undefined,mode='',working=false,checking=false
+ let preview:Public|undefined
  function sync(){
   const useRemote=!del||remote.checked
   root.hidden=!useRemote
@@ -245,7 +246,9 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
     const reason=unavailable(r,v)
     if(reason){out.textContent=reason;return}
     mode='publish'
+    preview=submission(v)
     box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+(privateSystem()?t('GitHub에 모델, 측정 수치와 샘플링 설정을 공개합니다. 시스템 정보와 답변 원문은 제외합니다.','Only the model, metrics and sampling settings will be published on GitHub. System details and answers are excluded.'):t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.'))+'</small>'
+    box.insertAdjacentHTML('beforeend','<small class="rankPreview">'+t('공개할 측정 환경 · ','Environment to publish · ')+h(environmentPreview(preview,t))+'</small>')
    }
   }catch(e){if(live()){mode='retry';out.textContent=String(e)}}
   finally{checking=false;if(live())sync()}
@@ -263,7 +266,10 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
   if(useRemote)out.textContent=mode==='remove'?t('내리는 중…','Withdrawing…'):t('등록 중…','Publishing…')
   try{
    if(useRemote){
-    if(mode==='publish'&&r&&v)await send(login,'publish',keyOf(r),submission(v))
+    if(mode==='publish'&&r&&preview){
+     if(privateSystem()!==(preview.capture==='private'))throw Error(t('공개 설정이 변경됐습니다. 다시 확인하세요.','Sharing preferences changed. Check the preview again.'))
+     await send(login,'publish',keyOf(r),preview)
+    }
     else if(match&&(mode==='remove'||mode==='restore'))await withdraw(login,match)
     else throw Error(t('등록 상태를 다시 확인하세요.','Recheck publication status.'))
    }

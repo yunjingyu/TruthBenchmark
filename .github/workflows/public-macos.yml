@@ -56,7 +56,7 @@ jobs:
           key: truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             truth-${{ matrix.host }}-${{ hashFiles('src-tauri/Cargo.lock') }}-
-            truth-${{ matrix.host }}-6b037174e6e8d1d629aa43e3992111cbe895315ad3b93ca09dc9e2d3714a496f-
+            truth-${{ matrix.host }}-ff31884e26a383e03cae424b9fc56387e8e46433987506d40bd967510fe54950-
       - name: Prepare native runtime and public dependencies
         shell: bash
         run: |

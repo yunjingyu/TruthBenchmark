@@ -38,6 +38,10 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.6.3
+
+월드 랭킹에서 OS·GPU·엔진을 선택하면 해당 조건의 모델별 최고 기록을 보여줍니다. 모델을 펼쳐 환경과 양자화별 최고 기록, 측정 건수, 개별 설정을 비교할 수 있습니다. 정렬을 뒤집어도 대표 기록은 유지됩니다. 저장한 기록을 등록하기 전에 공개할 환경을 확인할 수 있습니다.
+
 ## 1.6.2
 
 Linux에서 CPU 스레드가 많을 때 코딩 채점기가 시작되지 않던 문제를 고쳤습니다. Truth 200의 184번은 문자 o가 6회 이상일 때 해당 조건을 통과합니다. 기존 점수는 유지됩니다. Truth Performance는 기본 시드를 무작위로 정하고, 장문 프리필에도 지정한 온도를 적용합니다. 저장된 연결 관리와 실시간 게이지, Ogre K5 장비 정보 표시도 개선했습니다.
@@ -54,7 +58,9 @@ Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두
 
 ## [월드 벤치마크 랭킹](https://yunjingyu.github.io/TruthBenchmark-Results/)
 
-모델명이나 양자화 형식으로 기록을 찾고 정답률, 속도, 토큰 사용량, 용량 순으로 비교할 수 있습니다. 아래는 Mistral 5 Nano 두 팩의 200문항 기록을 재생한 뒤 디코드 속도순으로 전환하는 모습입니다.
+OS·GPU·엔진을 선택하면 그 조건에 맞는 기록에서 모델 시리즈별 최고 기록을 뽑습니다. 모델을 펼치면 파생판·OS·GPU·엔진·양자화별 최고 기록과 해당 지표를 측정한 건수를 볼 수 있습니다. 표시 순서를 뒤집어도 대표 기록과 순위는 유지됩니다.
+
+모델명이나 양자화 형식으로 검색하고 정답률, 속도, 토큰 사용량, 용량을 비교할 수 있습니다. 아래는 Mistral 5 Nano 두 팩의 200문항 기록을 재생한 뒤 디코드 속도순으로 전환하는 모습입니다.
 
 <p align="center">
   <a href="https://yunjingyu.github.io/TruthBenchmark-Results/"><img src="assets/world-benchmark-rankings-4f899667.gif" width="100%" alt="Mistral 5 Nano 4.88 bpw와 4.38 bpw의 200문항 정답률과 디코드 순위 변화"></a>
@@ -74,7 +80,7 @@ Apple Silicon과 Intel Mac에서 네이티브로 실행할 수 있습니다. 두
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-macos-x64.dmg)
 
 macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확인해 DMG를 고르세요. 디스크 이미지를 열고 Truth Benchmark를 응용 프로그램 폴더에 드래그하세요. 이 빌드는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다. 처음 열 때 macOS가 실행을 제한할 수 있습니다.
 
@@ -82,11 +88,11 @@ macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확
 
 ### Linux x64
 
-[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.2/Truth-Benchmark-1.6.2-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
+[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.3/Truth-Benchmark-1.6.3-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
 
 ```sh
-chmod +x Truth-Benchmark-1.6.2-linux-x64
-./Truth-Benchmark-1.6.2-linux-x64
+chmod +x Truth-Benchmark-1.6.3-linux-x64
+./Truth-Benchmark-1.6.3-linux-x64
 ```
 
 앱은 내 컴퓨터에서 실행되고 화면은 브라우저에 열립니다. 로컬 서버까지 종료하려면 프로젝트 화면에서 **종료**를 누르세요.

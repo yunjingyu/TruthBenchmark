@@ -38,6 +38,10 @@ async function unpackParts(files,sha,prefix){
  while(true){const {done,value}=await stream.read();if(done)break;n+=value.length;assert(n<=64000000,'Replay too large');raw+=dec.decode(value,{stream:true})}
  return JSON.parse(raw+dec.decode())
 }
+// Public identity is the ordered measurement history, not just the answers.
+export function measurementRow(r){
+ return [r.idx,r.rep,r.status,r.tokens,r.elapsed_ms,r.answerHash]
+}
 export async function validate(run){
  keys(run,['header','rows','duration','online'])
  const {header:h,rows,duration,online}=run
@@ -128,7 +132,7 @@ export async function validate(run){
    }
   }
   if(r.prompt_tokens&&r.prompt_ms>0&&!r.cached_tokens){pre+=r.prompt_n??r.prompt_tokens;pt+=r.prompt_ms}
-  hist.push([r.idx,r.rep,r.status,r.tokens,r.elapsed_ms,r.answerHash])
+  hist.push(measurementRow(r))
   answers.push(r.answerHash)
  }
  if(!legacy&&spent>duration*s.concurrency*1.02+1000)flags.add('wall clock')
