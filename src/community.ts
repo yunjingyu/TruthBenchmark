@@ -427,12 +427,14 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
     prepared=await savedReport(r,login,include,live)
     if(!live())return
     const {model,stats,attachment}=prepared
-    if(!prepared.prior&&r.environment&&!privateSystem())notice.textContent+=' '+t('측정 당시 확인된 시스템 정보도 공개합니다.','Includes the system details recorded at measurement time.')
     identity.textContent=packName(r.pack)+' · '+model+' · '+stats.correct+' / '+packLength(r.pack)
     if(!prepared.prior){
+     const profile=prepared.header.profile as Record<string,unknown>
+     if(profile.hardware)notice.textContent+=' '+t('측정 때 기록한 시스템 정보도 공개합니다. CPU, RAM, GPU 메모리와 드라이버 정보가 포함될 수 있습니다.','The recorded system details may include CPU, RAM, GPU memory and driver information.')
+     if(['kv','draft','context','slots','cuda'].some(k=>profile[k]!=null))notice.textContent+=' '+t('기록된 엔진 설정도 공개합니다.','Recorded engine settings will also be public.')
      const summary=document.createElement('small')
      summary.className='rankPreview'
-     summary.textContent=t('공개할 측정 환경 · ','Environment to publish · ')+environmentPreview(prepared.header.profile,t)
+     summary.textContent=t('공개할 주요 환경 · ','Environment summary · ')+environmentPreview(profile,t)
      notice.after(summary)
     }
     if(attachment){

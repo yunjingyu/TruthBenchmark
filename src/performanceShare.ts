@@ -248,7 +248,7 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
     mode='publish'
     preview=submission(v)
     box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+(privateSystem()?t('GitHub에 모델, 측정 수치와 샘플링 설정을 공개합니다. 시스템 정보와 답변 원문은 제외합니다.','Only the model, metrics and sampling settings will be published on GitHub. System details and answers are excluded.'):t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.'))+'</small>'
-    box.insertAdjacentHTML('beforeend','<small class="rankPreview">'+t('공개할 측정 환경 · ','Environment to publish · ')+h(environmentPreview(preview,t))+'</small>')
+    box.insertAdjacentHTML('beforeend','<small class="rankPreview">'+t('공개할 주요 환경 · ','Environment summary · ')+h(environmentPreview(preview,t))+'</small>')
    }
   }catch(e){if(live()){mode='retry';out.textContent=String(e)}}
   finally{checking=false;if(live())sync()}
