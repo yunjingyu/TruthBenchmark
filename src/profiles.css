@@ -66,6 +66,9 @@
 #transport .retryLabel svg { flex-shrink:0 }
 
 .apiChooser select{width:100%;text-overflow:ellipsis}
+.modelChoices{display:block;width:100%;max-width:100%;min-width:0;text-overflow:ellipsis;border-color:var(--mint)}
+.modelChoices[hidden]{display:none}
+.publicName{width:100%;min-width:0}
 .endpointFields>summary{cursor:pointer;color:#9dc1d4;font-weight:600}
 .endpointFields[open]{display:grid;gap:10px}
 .endpointFields input{max-width:100%}

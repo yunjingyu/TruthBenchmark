@@ -4,9 +4,9 @@ import {refreshUpdates} from './updates'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
-import {localApiPicker,bindLocalApi,isLocal,baseURL,projectProfiles,performanceShortcut,linkedProfiles,removeUnusedProfiles} from './profiles'
+import {saveProfile,editLocalName,modelChoices,publicModelName,rankingNameField,localApiPicker,bindLocalApi,isLocal,baseURL,projectProfiles,performanceShortcut,linkedProfiles,removeUnusedProfiles} from './profiles'
 import {ko,t,esc as h,dialog,modal,toast,icon,mark,workspaceTabs,opt} from './ui'
-import {defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
+import {renamePerformance,defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
 import {single,compare,row,engineLabel} from './performanceView'
 import {exportPerf} from './performanceExport'
 
@@ -54,7 +54,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
  const controls=extraFields.map(k=>'<label>'+k+'<input type="number" step="any" id="pfx_'+k+'" value="'+(Number.isFinite(values[k])?values[k]:'')+'"></label>').join('')
  const thinking=values.chat_template_kwargs?.enable_thinking
  dialog(editOnly?t('측정 설정','Measurement settings'):'Truth Performance','<form class="padded pfconfig" id="pfsetup">'+(locked?'<strong>'+locked.map(x=>h(x.model)).join(' · ')+'</strong>':
- localApiPicker()+ '<details id="pfSaved" class="endpointFields"><summary></summary><div></div></details><details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" list="pfmodels" placeholder="Model ID"><datalist id="pfmodels"></datalist><button type="button" id="pfget">'+t('모델 조회','Models')+'</button><input id="pflabel" placeholder="'+t('표시 이름','Label')+'"></div><label class="check"><input type="checkbox" id="pfsave">'+t('최근 연결 1개 기억 · API 키 제외','Remember last connection only · no API key')+'</label></details>')+
+ localApiPicker()+ '<details id="pfSaved" class="endpointFields"><summary></summary><div></div></details><details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" placeholder="Model ID"><button type="button" id="pfget">'+t('모델 조회','Models')+'</button></div><div class="pair"><label>'+t('프로젝트 관리명','Local display name')+'<input id="pflabel" placeholder="'+t('모델 ID 사용','Use model ID')+'"></label>'+rankingNameField()+'</div><div class="row"><button type="button" class="tiny" id="pfRename" hidden>'+t('프로필 이름 저장','Save profile names')+'</button><label class="check"><input type="checkbox" id="pfsave">'+t('최근 연결 1개 기억 · API 키 제외','Remember last connection only · no API key')+'</label></div></details>')+
  '<fieldset><legend>'+t('공식 측정 항목','Official tasks')+'</legend>'+['conv','struct','prose','chat'].map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'<small id="pfctx"></small></legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
@@ -93,14 +93,19 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
   const candidates=prior?ps.filter(x=>x.model===prior.model&&(!url||x.url===url)):[]
   const matching=candidates.filter(x=>x.label===prior?.label)
   const saved=prior?(matching.length===1?matching[0]:candidates.length===1?candidates[0]:undefined):last
-  const fields=modal().querySelector<HTMLDetailsElement>('.endpointFields')!
+  const fields=field('#pfmodel').closest('details')!
+  const ranking=field('#pfsetup .publicName')
+  const chooseModel=modelChoices(field('#pfmodel'),field('#pfmodel').parentElement!)
   let previous='',ticket=0
   let catalog:{id:string,context?:number}[]=[]
   const showContext=()=>{
    const n=catalog.find(m=>m.id===field('#pfmodel').value.trim())?.context
    field('#pfctx').textContent=n?t(' · 서버 한도 ',' · Server limit ')+n.toLocaleString()+' tok':''
   }
-  const picker=bindLocalApi(r=>fill(r.url,r.model,ps.find(p=>p.id===picker.value)?.label||r.model),modal(),ps,saved?.id,'',true)
+  const picker=bindLocalApi(r=>{
+   const profile=ps.find(p=>p.id===picker.value)
+   fill(r.url,r.model,profile?.label||r.model,profile?.publicName)
+  },modal(),ps,saved?.id)
   const savedPanel=modal().querySelector<HTMLDetailsElement>('#pfSaved')!
   const list=savedPanel.querySelector('div')!
   function renderSaved(){
@@ -112,7 +117,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
    const recent=localStorage.getItem(lastProfile)
    list.innerHTML='<div class="pfAddressList">'+ps.map((p,i)=>{
     const locked=links.has(p.id)
-    const name=h(p.label+' · '+p.url)
+    const name=h(p.label+' · '+p.model+' · '+p.url)
     return '<div><input type="checkbox" aria-label="'+name+'" '+(locked?'disabled':'')+'><button class="bare" type="button" title="'+name+'">'+name+'</button><small>'+
      (locked?t('프로젝트 연결','Linked'):p.id==='recent'?t('최근 연결','Recent'):isLocal(p.url)?t('로컬','Local'):t('원격','Remote'))+'</small></div>'
    }).join('')+'</div><div class="row"><button type="button" class="tiny" data-local>'+t('로컬 전체 선택','Select local')+'</button><span class="gap"></span><button type="button" class="tiny danger" data-remove disabled></button></div><small role="status"></small>'
@@ -132,7 +137,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
     el.nextElementSibling!.addEventListener('click',()=>{
      const p=ps[i]
      picker.showProfile(p.id)
-     fill(p.url,p.model,p.label)
+     fill(p.url,p.model,p.label,p.publicName)
      savedPanel.open=false
      chosen.clear();sync()
     })
@@ -167,32 +172,50 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
    sync()
   }
   renderSaved()
-  function fill(url:string,model:string,label:string){
+  const rename=field('#pfRename')
+  rename.onclick=()=>{
+   try{
+    const index=ps.findIndex(p=>p.id===picker.value)
+    const profile=ps[index]
+    if(!profile||profile.url!==baseURL(field('#pfurl').value)||profile.model!==field('#pfmodel').value.trim())throw Error(t('저장한 프로필을 다시 선택하세요.','Reselect a saved profile.'))
+    const values={model:profile.model,url:profile.url,label:field('#pflabel').value,publicName:ranking.value}
+    const updated=profile.id==='recent'?performanceShortcut(values):saveProfile(id,values,profile.id)
+    if(profile.id==='recent')localStorage.setItem(lastProfile,JSON.stringify(updated))
+    Object.assign(profile,updated)
+    picker.showProfile(profile.id);renderSaved()
+    toast(t('프로필 이름을 저장했습니다.','Profile names saved.'))
+   }catch(e){field('#pferr').textContent=String(e)}
+  }
+  function fill(url:string,model:string,label:string,publicName?:string){
    ticket++
    field('#pfkey').value=''
    field('#pfurl').value=url
    restoreRemember(url)
    previous=field('#pfmodel').value=model
    field('#pflabel').value=label
-   field('#pfmodels').replaceChildren()
+   ranking.value=publicName||'';chooseModel()
    catalog=[];showContext()
-   if(!url||!model)fields.open=true
+   rename.hidden=!ps.some(p=>p.id===picker.value&&p.url===url&&p.model===model)
+   fields.open=true
    if(model&&url&&isLocal(url))queueMicrotask(()=>void lookup(false))
   }
-  if(prior)fill(url||saved?.url||'',prior.model,prior.label)
-  else if(saved)fill(saved.url,saved.model,saved.label)
-  else if(recentServer)fill(recentServer.url,recentServer.model,recentServer.label)
-  field('#pfurl').oninput=()=>{ticket++;restoreRemember(field('#pfurl').value);catalog=[];showContext();picker.value='';field('#pfkey').value='';field('#pfmodels').replaceChildren()}
-  field('#pfkey').oninput=()=>{ticket++;catalog=[];showContext()}
-  field('#pfmodel').oninput=()=>{showContext();picker.value='';if(field('#pfmodel').value!==previous){field('#pflabel').value='';previous=field('#pfmodel').value}}
+  if(prior)fill(url||saved?.url||'',prior.model,prior.label,prior.publicName)
+  else if(saved)fill(saved.url,saved.model,saved.label,saved.publicName)
+  else if(recentServer)fill(recentServer.url,recentServer.model,recentServer.label,recentServer.publicName)
+  field('#pfurl').oninput=()=>{ticket++;rename.hidden=true;restoreRemember(field('#pfurl').value);catalog=[];showContext();picker.value='';field('#pfkey').value='';chooseModel()}
+  field('#pfkey').oninput=()=>{ticket++;catalog=[];chooseModel();showContext()}
+  field('#pfmodel').oninput=()=>{showContext();if(field('#pfmodel').value!==previous){picker.value='';rename.hidden=true;field('#pflabel').value='';ranking.value='';previous=field('#pfmodel').value}}
   field('#pfget').onclick=()=>void lookup(true)
   async function lookup(manual:boolean){
    const task=++ticket;try{const found=await invoke<typeof catalog>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value,details:true});if(ticket!==task||!fields.isConnected)return
     catalog=found
     const a=found.map(m=>m.id)
-    showContext()
-    if(!manual)return
-    field('#pfmodels').innerHTML=a.map(x=>opt(x,x)).join('');if(!a.includes(field('#pfmodel').value)){field('#pfmodel').value=a[0]||'';field('#pflabel').value=''};showContext()}
+    chooseModel(a);showContext()
+    if(manual){
+     fields.open=true
+     field('#pferr').textContent=a.length?'':t('서버에 모델이 없습니다.','No models on this server.')
+    }
+   }
    catch(err){if(manual&&task===ticket&&fields.isConnected&&field('#pferr'))field('#pferr').textContent=String(err)}
   }
  }
@@ -237,13 +260,15 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
      if(!onlySave||model||field('#pfurl').value.trim()||field('#pfsave').checked){
       const url=baseURL(field('#pfurl').value)
       if(!model)throw Error(t('모델을 선택하세요.','Choose a model.'))
+      const name=field('#pfsetup .publicName').value.trim()
+      const publicName=name?publicModelName(name):undefined
       const remember=field('#pfsave').checked
-      const shortcut=remember?performanceShortcut({model,label,url}):undefined
-      const profile=shortcut&&ps.find(p=>p.id!=='recent'&&p.model===model&&p.url===url&&p.label===shortcut.label)
+      const shortcut=remember?performanceShortcut({model,label,url,publicName}):undefined
+      const profile=shortcut&&ps.find(p=>p.id!=='recent'&&p.model===model&&p.url===url&&p.label===shortcut.label&&p.publicName===shortcut.publicName)
       if(isLocal(url))localStorage.setItem(rememberLocal,remember?'on':'off')
       localStorage.setItem(lastProfile,profile?.id||(shortcut?JSON.stringify(shortcut):''))
-      recentServer=shortcut?undefined:{model,label,url}
-      if(!onlySave)endpoints.push({model,label,url,key:field('#pfkey').value.trim()})
+      recentServer=shortcut?undefined:{model,label,url,publicName}
+      if(!onlySave)endpoints.push({model,label,url,publicName,key:field('#pfkey').value.trim()})
      }else{
       recentServer=undefined
       localStorage.setItem(lastProfile,'')
@@ -353,7 +378,7 @@ class PerformanceScreen {
     const again=t('설정 변경 후 측정','Run with changes')
     return `<article class="hubGrid projectRow" data-openrun="${i}">
      <div class="projectTitle"><div class="mini">${icon('Activity',23)}</div>
-      <div><button class="projectOpen">${h(r.label||r.model)}</button>
+      <div><button class="projectOpen">${h(r.label||r.model)}</button><button class="icon bare" data-rename="${i}" title="${t('관리명 변경','Rename locally')}" aria-label="${t('관리명 변경','Rename locally')}" ${disabled?'disabled':''}>${icon('NotebookText',15)}</button>
       <div class="tags">${h([engineLabel(r),r.profile.hardware?.gpu?.split(' · ')[0],r.profile.draft].filter(Boolean).join(' · '))}</div></div></div>
      <span class="hubMode">${speed?speed.toFixed(1)+' tok/s':'—'}</span>
      <div class="hubProgress ${done?'graded':''}"><div class="flow"><b>${done?icon('CircleCheck',15)+'100%':t('일부 완료','Partial')}</b><small>${n} / ${r.plan.keys.length}</small></div><div><i style="width:${pct}%"></i></div></div>
@@ -374,6 +399,15 @@ class PerformanceScreen {
   }
   rows.onclick=e=>{
    const el=e.target as HTMLElement
+   const rename=el.closest<HTMLButtonElement>('[data-rename]')
+   if(rename){
+    const item=this.catalog[Number(rename.dataset.rename)]
+    editLocalName(item,async label=>{
+     await renamePerformance(item.id,label)
+     item.label=label;show()
+    })
+    return
+   }
    const b=el.closest<HTMLElement>(el.closest('.projectActions')?'[data-again],[data-delete],[data-share]':'[data-openrun]')
    if(!b)return
    if(b.dataset.share!=null||b.dataset.delete!=null){

@@ -14,7 +14,7 @@ export const title=(k:string)=>{
  const f=tasks[k as keyof typeof tasks]
  return f?t(f[1],f[0]):k==='sustain'?t('지속 성능','Sustained'):k[0]==='p'?k.slice(1)+'K':k.slice(1)+t('개','×')
 }
-export type Endpoint={model:string,label:string,key:string,url:string}
+export type Endpoint={model:string,label:string,publicName?:string,key:string,url:string}
 export type Plan={keys:string[],seed:number,fixedSeed?:boolean,uniformTemperature?:boolean,custom?:Settings,minutes:number}
 export type Point={ms:number,n?:number,speed?:number,chars:number}
 export type Reply={
@@ -23,9 +23,19 @@ export type Reply={
  trace:Point[],error?:string,start:number,end?:number
 }
 export type Row={key:string,prompt:string,config:Settings,answers:Reply[],duration:number,done:boolean,error?:string}
-export type Result={id:string,project:string,created:number,model:string,label:string,plan:Plan,rows:Row[],state:'running'|'done'|'partial',profile:Record<string,any>,local?:boolean,suite:string}
+export type Result={id:string,project:string,created:number,model:string,label:string,publicName?:string,plan:Plan,rows:Row[],state:'running'|'done'|'partial',profile:Record<string,any>,local?:boolean,suite:string}
 export function saveRecord(r:Result){
  return db('readwrite',s=>s.put(r))
+}
+export function renamePerformance(id:string,label:string){
+ return db<Result|undefined>('readwrite',store=>{
+  const request=store.get(id)
+  request.onsuccess=()=>{
+   if(!request.result){store.transaction.abort();return}
+   store.put({...request.result,label})
+  }
+  return request
+ })
 }
 export const removePerformance=(id:string)=>db('readwrite',s=>s.delete(id))
 export const history=()=>db<Result[]>('readonly',s=>s.getAll()).then(a=>a.sort((x,y)=>y.created-x.created))
@@ -122,7 +132,7 @@ export async function measure(e:Endpoint,project:string,plan:Plan,signal:AbortSi
   delete extra.seed
   plan.custom={...plan.custom,seed,extra}
  }
- const r:Result={id:crypto.randomUUID(),project,model:e.model,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
+ const r:Result={id:crypto.randomUUID(),project,model:e.model,publicName:e.publicName,label:e.label||e.model,created:Date.now(),suite:'truth-performance-v1',plan,state:'running',profile:{},rows:[]}
  draw(r)
  signal.throwIfAborted()
  const {profile,local}=await invoke<{profile:Result['profile'],local:boolean}>('performance_discover',{...e})

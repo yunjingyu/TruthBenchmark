@@ -9,6 +9,8 @@ chmod +x Truth-Benchmark-1.6.3-linux-x64
 
 The app opens in your browser. If it does not, use the full local address printed in the terminal. Keep it private. The server listens on 127.0.0.1 only. To change its port set `TRUTH_PORT`. To skip automatic browser launch set `TRUTH_NO_BROWSER=1`. Use **Quit** in Projects to stop the server and install any pending automatic update. Closing a browser tab leaves the server running. Keep the executable in a writable folder for updates.
 
+To open the address without `#local=…`, set `TRUTH_NO_LOCAL_TOKEN=1` in the environment before launching a build that supports this option. This allows other local processes to call the app without a session token. The server still listens only on 127.0.0.1 and checks Host and Origin. Omit the variable on the next launch to require the token again. Model server API keys are separate.
+
 ## Requirements
 
 - x86-64 Linux with glibc 2.35 or newer, Python 3.10+, a modern browser and xdg-open. Built on Ubuntu 22.04.
@@ -25,6 +27,8 @@ Install Node.js 22.12+, npm, a current stable Rust toolchain, Python 3.10+ and a
 [AstroMao](https://github.com/AstroMao/TruthBenchmark/commit/c4898438e0d520253173cf3a3bbfef2ecde927a6) contributed the Linux setup, process isolation and web bridge in the web-linux fork (MIT). This port connects the browser to the common Rust command implementations and uses the same frontend as Windows.
 
 ## 한국어
+
+주소에서 `#local=…`을 빼려면 실행 전에 환경 변수 `TRUTH_NO_LOCAL_TOKEN=1`을 설정하세요. 이때 다른 로컬 프로세스도 세션 토큰 없이 앱에 접근할 수 있습니다. 서버는 127.0.0.1에서만 연결을 받고 Host와 Origin 검사를 유지합니다. 다음 실행 때 환경 변수를 해제하면 다시 토큰이 필요합니다. 모델 서버의 API 키 설정은 그대로 유지됩니다.
 
 릴리스에서 Linux x64 파일을 내려받아 위 두 줄을 실행하세요. 브라우저가 열리지 않으면 터미널에 표시된 주소 전체를 사용하세요. 프로젝트 화면에서 **종료**를 누르면 서버도 종료되고 준비된 자동 업데이트가 설치됩니다. 탭만 닫으면 서버는 계속 실행됩니다.
 

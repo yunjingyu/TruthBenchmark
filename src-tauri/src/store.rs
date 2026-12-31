@@ -220,6 +220,21 @@ impl Inner {
 }
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
+pub async fn rename_run(db:State<'_, Db>, id:String, label:String)->Res<()>{
+    db.task(move |s|{
+        let conn=lock(&s.writer)?;
+        let mut meta=user_meta(&conn,&id)?;
+        let name=label.trim();
+        if name.is_empty() || name.chars().any(char::is_control) || name.contains("://")
+            || name.contains("Bearer ") || meta["archive"]==true || meta["imported"]==true {
+            return Err("Invalid local run name or record".into());
+        }
+        meta["label"]=json!(name);
+        conn.execute("UPDATE runs SET meta=?1 WHERE id=?2",params![meta.to_string(),id]).map_err(err)?;
+        Ok(())
+    }).await
+}
+#[cfg_attr(not(target_os="linux"),tauri::command)]
 pub async fn list_runs(db: State<'_, Db>) -> Res<Vec<Value>> {
     db.task(|s| {
         let mut runs = s.references.clone();
@@ -497,6 +512,9 @@ fn metadata(raw: &Value, shared: bool) -> Res<Value> {
         meta["archive"] = json!(true);
     }
     if !shared {
+        if raw.get("publicName").is_some() {
+            meta["publicName"] = json!(name("publicName")?);
+        }
         // Local server hints only. Never include endpoints in a shared record.
         if let Some(endpoint) = raw.get("endpoint").and_then(Value::as_str) {
             let addr = reqwest::Url::parse(endpoint).map_err(err)?;

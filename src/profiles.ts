@@ -5,7 +5,7 @@ import './profiles.css'
 
 // The only persistent fields are the display information and a clean base URL.
 // Keys typed for model discovery or for a run never enter this data structure.
-export type Profile={id:string,url:string,model:string,label:string}
+export type Profile={id:string,url:string,model:string,label:string,publicName?:string}
 type Book={profiles:Profile[],seen:string[],links:Record<string,string>}
 const locationKey=(project:string)=>'truth:profiles:v1:'+project
 export function removeProjectProfiles(project:string){
@@ -32,12 +32,75 @@ export function isLocal(url:string){
  }catch{return false}
 }
 
+export function publicModelName(raw:string){
+ const name=raw.trim()
+ if(!name||name==='—'||/^unnamed model$/i.test(name)||new TextEncoder().encode(name).length>160||
+    sensitive.test(name)||/[\x00-\x1f\x7f<>\\/:@\u202a-\u202e\u2066-\u2069]|\.\.|sk-|gh[pousr]_|github_pat_/i.test(name))
+  throw Error(t('랭킹 등록명을 확인하세요. 주소·경로·인증 정보 없이 모델 이름만 입력하세요.','Enter a ranking name without paths, addresses or credentials.'))
+ return name
+}
+export function rankingNameField(value='',fixed=false){
+ return '<label>'+t('랭킹 등록명','Ranking name')+'<input class="publicName" autocomplete="off" value="'+esc(value)+'" placeholder="'+t('자동 · 모델 정보 사용','Automatic · use model info')+'" '+(fixed?'readonly':'')+'></label>'
+}
+
+// A native select keeps the full catalogue visible even when the ID field has a value.
+export function modelChoices(input:HTMLInputElement,anchor:HTMLElement){
+ const list=document.createElement('select')
+ list.className='modelChoices'
+ list.setAttribute('aria-label',t('서버 모델 선택','Select a server model'))
+ list.hidden=true
+ anchor.before(list)
+ const sync=()=>{list.value=input.value;if(list.selectedIndex<0)list.selectedIndex=0}
+ input.addEventListener('input',sync)
+ list.onchange=()=>{
+  if(!list.value){input.focus();input.select();return}
+  input.value=list.value
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ return (ids:string[]=[])=>{
+  list.hidden=input.readOnly||!ids.length
+  list.replaceChildren(new Option(t('모델 선택 · ','Select model · ')+ids.length,''))
+  for(const id of ids)list.append(new Option(id,id))
+  if(ids.length===1&&!input.value&&!input.readOnly){
+   input.value=ids[0]
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  sync()
+ }
+}
+
+export function editLocalName(run:{model:string,label:string},save:(name:string)=>Promise<void>){
+ dialog(t('프로젝트 관리명 변경','Rename local record'),`<form class="padded stack" id="editLocalName">
+  <small>${esc(run.model)}</small>
+  <label>${t('프로젝트 관리명','Local display name')}<input autocomplete="off" required value="${esc(run.label)}"></label>
+  <small>${t('이 기록을 사용하는 프로젝트에 반영됩니다. 모델 ID와 랭킹 등록명은 유지됩니다.','Applies to projects using this record. The model ID and ranking name stay the same.')}</small>
+  <div role="status" class="errorMsg"></div>
+  <div class="row end"><button type="button">${t('취소','Cancel')}</button><button class="primary" type="submit">${t('저장','Save')}</button></div>
+ </form>`,'small')
+ const form=$<HTMLFormElement>('#editLocalName'),input=form.querySelector('input')!
+ const submit=form.querySelector<HTMLButtonElement>('.primary')!
+ form.querySelector('button')!.onclick=()=>$('#closeModal').click()
+ input.select()
+ form.onsubmit=async event=>{
+  event.preventDefault()
+  if(submit.disabled)return
+  try{
+   const name=input.value.trim()
+   if(!name||sensitive.test(name)||/[\x00-\x1f\x7f]|:\/\//.test(name))throw Error(t('관리명을 확인하세요.','Check the local name.'))
+   submit.disabled=true
+   if(name!==run.label)await save(name)
+   if(form.isConnected)$('#closeModal').click()
+  }catch(e){submit.disabled=false;form.querySelector('[role=status]')!.textContent=String(e)}
+ }
+}
+
 function clean(p:Profile):Profile{
  const label=p.label.trim()||p.model.trim(),model=p.model.trim(),url=baseURL(p.url)
  if(!model||!p.id||[model,label].some(x=>/[\u0000-\u001f\u007f]|:\/\//.test(x)||sensitive.test(x))){
   throw Error(t('모델 ID와 표시 이름을 확인하세요.','Check the model ID and display name.'))
  }
- return {id:p.id,url,model,label}
+ return {id:p.id,url,model,label,publicName:p.publicName?.trim()?publicModelName(p.publicName):undefined}
 }
 
 function read(project:string):Book{
@@ -63,12 +126,12 @@ function write(project:string,book:Book){
  localStorage.setItem('truth:shared-servers:v2',JSON.stringify(book.profiles.map(clean)))
  localStorage.setItem(locationKey(project),JSON.stringify({seen:book.seen,links:book.links}))
 }
-const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label
+const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label&&a.publicName===b.publicName
 
 // A Performance shortcut is replaced on each save. It never becomes a shared
 // profile unless the user explicitly saves it from the profile editor.
 export function performanceShortcut(values:Omit<Profile,'id'>){
- return clean({id:'recent',url:values.url,model:values.model,label:values.label})
+ return clean({id:'recent',url:values.url,model:values.model,label:values.label,publicName:values.publicName})
 }
 export function linkedProfiles(){
  const ids=new Set<string>()
@@ -158,9 +221,10 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
    <label ${pending.length?'':'hidden'}>${t('저장할 때 연결할 모델','Assign on save')}<select id="profileTarget">${opt('',t('프로필만 저장','Save profile only'))}${pending.map(l=>opt(l.run.id,l.run.label+' · '+l.run.model)).join('')}</select></label>
    <label>Base URL<input id="profileUrl" autocomplete="off" required placeholder="http://127.0.0.1:8080/v1"></label>
    <div class="pair">
-    <label>${t('모델 ID','Model ID')}<input id="profileModel" required autocomplete="off" list="profileModels" placeholder="model-id"><datalist id="profileModels"></datalist></label>
-    <label>${t('표시 이름','Display name')}<input id="profileLabel" autocomplete="off" placeholder="${t('모델 ID 사용','Use model ID')}"></label>
+    <label>${t('모델 ID','Model ID')}<input id="profileModel" required autocomplete="off" placeholder="model-id"></label>
+    <label>${t('프로젝트 관리명','Local display name')}<input id="profileLabel" autocomplete="off" placeholder="${t('모델 ID 사용','Use model ID')}"></label>
    </div>
+   ${rankingNameField()}
    ${localApiPicker()}
    <div class="flow"><label class="grow">${t('모델 조회용 API 키 · 선택','API key for discovery · optional')}<input type="password" autocomplete="off" id="profileKey"></label>
     <button id="profileFind" type="button">${icon('RefreshCw',15)}${t('모델 조회','Models')}</button></div>
@@ -171,6 +235,12 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
  </section>`)
  const input=(name:string)=>$<HTMLInputElement>('#profile'+name)
  const url=input('Url'),key=input('Key'),model=input('Model'),label=input('Label')
+ const ranking=$<HTMLInputElement>('#profileEdit .publicName')
+ const choicesForModel=modelChoices(model,model.closest<HTMLElement>('.pair')!)
+ let lastModel=''
+ model.oninput=()=>{
+  if(model.value!==lastModel){ranking.value='';if(label.value===lastModel)label.value='';lastModel=model.value}
+ }
  const target=$<HTMLSelectElement>('#profileTarget')
  const status=$('#profileStatus'),ask=$('#profileConfirm'),list=$('#profileList'),find=$<HTMLButtonElement>('#profileFind')
  let selected:string|undefined,query=0
@@ -239,25 +309,27 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   }
  }
  const message=(text:unknown,error=false)=>{status.classList.toggle('errorMsg',error);status.textContent=String(text)}
- const invalidate=()=>{query++;key.value='';find.disabled=false;$('#profileModels').innerHTML='';message('')}
+ const invalidate=()=>{query++;key.value='';find.disabled=false;choicesForModel();message('')}
+ key.oninput=()=>{query++;find.disabled=false;choicesForModel();message('')}
  function edit(p?:Profile){
   invalidate();selected=p?.id
   target.value=''
   $('#profileHeading').textContent=p?t('프로필 편집','Edit profile'):t('프로필 추가','Add profile')
   $('#profileDelete').hidden=!p;ask.hidden=true
   url.value=p?.url||'';model.value=p?.model||'';label.value=p?.label||''
+  ranking.value=p?.publicName||'';lastModel=model.value
   list.innerHTML=profiles.map(v=>`<button type="button" aria-pressed="${v.id===selected}">${icon('Server',17)}<span class="clip">${esc(v.label)}<small class="clip">${esc(v.model)}</small></span><span class="clip">${esc(v.url)}</span></button>`).join('')
   list.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>edit(profiles[i]))
  }
  function newFor(line?:Line){
   edit()
-  if(line){target.value=line.run.id;model.value=line.run.model;label.value=line.run.label}
+  if(line){target.value=line.run.id;lastModel=model.value=line.run.model;label.value=line.run.label}
   url.focus()
  }
  target.onchange=()=>{
   const line=pending.find(l=>l.run.id===target.value)
   if(!line)return
-  if(!selected){model.value=line.run.model;if(!label.value)label.value=line.run.label}
+  if(!selected){model.value=line.run.model;model.dispatchEvent(new Event('input'));if(!label.value)label.value=line.run.label}
   if(line.run.model!==model.value)message(t('기록과 모델 ID가 다릅니다.','Model ID mismatch.'),true)
  }
  $('#profileNew').onclick=()=>newFor()
@@ -272,7 +344,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
    write(projectId,book);profiles=book.profiles;bindings();edit(profiles[0])
   }catch(e){message(e,true)}
  }
- const local=bindLocalApi(r=>{newFor();url.value=r.url;model.value=r.model;label.value=r.model||r.app})
+ const local=bindLocalApi(r=>{newFor();url.value=r.url;lastModel=model.value=r.model;label.value=r.model||r.app})
  url.oninput=()=>{local.value='';invalidate()}
  find.onclick=async()=>{
   const request=++query
@@ -280,8 +352,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   try{
    const ids=await invoke<string[]>('models',{url:baseURL(url.value),key:key.value.trim()})
    if(request!==query||!find.isConnected)return
-   $('#profileModels').innerHTML=ids.map(id=>opt(id,id)).join('')
-   if(!model.value&&ids.length)model.value=ids[0]
+   choicesForModel(ids)
    message(ids.length+t('개 모델',' models'))
   }catch(e){if(request===query)message(e,true)}
   finally{if(request===query)find.disabled=false}
@@ -291,7 +362,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   try{
    if(selected&&active(selected))throw Error(t('실행 중인 서버는 변경할 수 없습니다.','Cannot edit an active server.'))
    const line=pending.find(l=>l.run.id===target.value)
-   const p=saveProfile(projectId,{url:url.value,model:model.value,label:label.value},selected,line?{line,mode}:undefined)
+   const p=saveProfile(projectId,{url:url.value,model:model.value,label:label.value,publicName:ranking.value},selected,line?{line,mode}:undefined)
    profiles=projectProfiles(projectId);bindings();edit(p)
    message(line?t('연결 저장됨','Link saved')+' · '+line.run.label:t('저장했습니다.','Profile saved.'))
   }catch(err){message(err,true)}
@@ -309,7 +380,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
 type LocalApi={app:string,url:string,model:string,auth:boolean,gpu?:number[]}
 let search:Promise<LocalApi[]>|undefined
 export function localApiPicker(){return `<div class="flow apiChooser"><select class="grow serverProfile" style="min-width:0;flex:1" aria-label="${t('모델 선택','Select model')}"></select><button type="button" class="localRefresh">${t('로컬 모델 찾기','Find local models')}</button></div>`}
-export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,profiles:Profile[]=[],selected='',requiredModel='',compact=false){
+export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,profiles:Profile[]=[],selected='',requiredModel=''){
  const local=root.querySelector<HTMLSelectElement>('.apiChooser select')!
  const refresh=root.querySelector<HTMLButtonElement>('.localRefresh')!
  let rows:LocalApi[]=[]
@@ -318,15 +389,10 @@ export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,
   local.replaceChildren(new Option(t('직접 입력','Enter manually'),''))
   const live=group(msg||t('실행 중인 서버','Running servers'))
   rows.forEach((r,i)=>live.append(new Option([r.model||(r.auth?t('인증 필요','Authentication required'):t('모델 없음','No model')),r.app,r.gpu?.length?'GPU '+r.gpu.join(', '):'',r.url].filter(Boolean).join(' · '),'@'+i)))
-  const visible=compact?profiles.filter(p=>p.id===value||!isLocal(p.url)):profiles
-  const duplicate=(p:Profile)=>rows.findIndex(r=>r.model===p.model&&baseURL(r.url)===p.url)
-  const remaining=compact?visible.filter(p=>duplicate(p)<0):visible
-  if(remaining.length){
+  if(profiles.length){
    const saved=group(t('저장된 서버','Saved servers'))
-   for(const p of remaining)saved.append(new Option(p.label+' · '+p.url,p.id))
+   for(const p of profiles)saved.append(new Option(p.label+' · '+p.model+' · '+p.url,p.id))
   }
-  const selectedProfile=compact&&visible.find(p=>p.id===value)
-  if(selectedProfile&&duplicate(selectedProfile)>=0)value='@'+duplicate(selectedProfile)
   local.value=value
   if(local.selectedIndex<0)local.value=''
  }
@@ -345,7 +411,6 @@ export function bindLocalApi(choose:(r:LocalApi)=>void,root:ParentNode=document,
  }
  local.onchange=()=>{
   const p=profiles.find(r=>r.id===local.value)
-  if(compact)draw(local.value)
   choose(local.value.startsWith('@')?rows[+local.value.slice(1)]:{app:'',auth:false,url:p?.url||'',model:p?.model||''})
  }
  refresh.onclick=()=>void discover()

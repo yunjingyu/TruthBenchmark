@@ -1,3 +1,5 @@
+import {invoke} from '@tauri-apps/api/core'
+import {editLocalName} from './profiles'
 import type {Hub,Project} from './hub'
 import type {Run} from './domain'
 import {packLength,packName} from './community/format.mjs'
@@ -5,12 +7,24 @@ import {changeVisibility,confirmWorldRun,connectedAccount,projectLookup,signIn,s
 import {dialog,esc,icon,modal,t,toast} from './ui'
 
 export function projectMenu(hub:Hub,p:Project){
+ const local=hub.runs().filter(r=>p.ids.includes(r.id)&&!r.archive&&!r.imported)
  dialog(t('프로젝트 관리','Manage project'),`<section class="padded stack projectMenu">
   <strong>${esc(p.name)}</strong>
-  <button id="renameProject">${icon('NotebookText',16)} ${t('이름 변경','Rename')}</button>
+  <button id="renameProject">${icon('NotebookText',16)} ${t('프로젝트 이름 변경','Rename project')}</button>
+  ${local.length?`<details><summary>${t('기록별 관리명 변경','Rename local records')}</summary><div class="stack">
+   ${local.map((r,i)=>`<button data-local-name="${i}">${esc(r.label)} · ${esc(r.model)} · ${esc(new Date(r.created).toLocaleString())}</button>`).join('')}
+  </div></details>`:''}
   <button id="manageProject">${icon('Globe2',16)} ${t('월드 랭킹 공개 관리','Manage world rankings')}</button>
  </section>`,'small')
  modal().querySelector<HTMLButtonElement>('#renameProject')!.onclick=()=>hub.edit(p)
+ for(const button of modal().querySelectorAll<HTMLButtonElement>('[data-local-name]')){
+  const run=local[Number(button.dataset.localName)]
+  button.onclick=()=>editLocalName(run,async label=>{
+   await invoke('rename_run',{id:run.id,label})
+   run.label=label
+   if(!hub.current)hub.render()
+  })
+ }
  modal().querySelector<HTMLButtonElement>('#manageProject')!.onclick=()=>projectVisibility(hub,p,false)
 }
 export function projectVisibility(hub:Hub,p:Project,deleting:boolean){

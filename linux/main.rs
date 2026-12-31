@@ -107,7 +107,7 @@ struct Assets;
 struct Server {
     dir: Arc<PathBuf>,
     host: String,
-    key: String,
+    key: Option<String>,
 }
 async fn asset(uri: axum::http::Uri) -> Response {
     let key = uri.path().trim_start_matches('/');
@@ -129,7 +129,7 @@ async fn invoke(
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
     if h("host") != server.host
         || h("origin") != format!("http://{}", server.host)
-        || h("x-truth-local") != server.key
+        || server.key.as_deref().is_some_and(|key| h("x-truth-local") != key)
     {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -265,7 +265,11 @@ async fn main() -> Result<(), String> {
         .and_then(|s| uuid::Uuid::parse_str(&s).ok());
     let key = restart.unwrap_or_else(uuid::Uuid::new_v4).to_string();
     linux_host::RESTART_KEY.set(key.clone()).unwrap();
-    let url = format!("http://{host}/#local={key}");
+    let key = (std::env::var("TRUTH_NO_LOCAL_TOKEN").as_deref() != Ok("1")).then_some(key);
+    let url = match &key {
+        Some(token) => format!("http://{host}/#local={token}"),
+        None => format!("http://{host}/"),
+    };
     println!("Truth Benchmark {}\n{url}", env!("CARGO_PKG_VERSION"));
     if restart.is_none() && std::env::var_os("TRUTH_NO_BROWSER").is_none() {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();

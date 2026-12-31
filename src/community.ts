@@ -5,7 +5,7 @@ import {history as performanceHistory} from './performanceRun'
 import './community/performance.css'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
-import {baseURL} from './profiles'
+import {baseURL,publicModelName,rankingNameField} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
@@ -86,8 +86,9 @@ export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boole
   profile=visibleProfile(detected)
   if(profile.file&&Number.isSafeInteger(detected.params)&&detected.params>0)profile.params=detected.params
   if(profile.file&&profile.params)profile.bpw=Number((8*profile.file.bytes/profile.params).toFixed(5))
-  if(!profile.name||!profile.engine)throw Error('No public model metadata')
+  if((!profile.name&&!r.publicName)||!profile.engine)throw Error('No public model metadata')
  }
+ if(r.publicName)profile.name=publicModelName(r.publicName)
  profile=rankingProfile(profile,!!c.privateSystem)
  requireModelName(profile.name)
  if(ticket!==epoch||!prefs().enabled)return
@@ -279,8 +280,7 @@ export function communityRanks(hub:Hub,openBoard:(entries:PublishedResult[],vali
 }
 const field=(k:string,name:string,v:any='')=>'<label>'+esc(name)+'<input id="cs-'+k+'" maxlength="160" value="'+esc(v)+'"></label>'
 const blockSelect=(id:string)=>'<label>'+t('주 가중치','Main weights')+'<select id="cs-'+id+'"><option value="">—</option><option value="MoE">MoE experts</option><option value="Dense">Dense FFN</option></select></label>'
-// A saved run has no verified start. Publish only its stored model ID and
-// recorded settings, never a project label, local path or today's server.
+// Never derive a public name from a private label, local path or today's server.
 function savedModel(r:Run){
  const raw=r.model.trim()
  if(!clean(raw)||/github_pat_|[\x00-\x1f]|[\\@]|\.\./i.test(raw)||raw.startsWith('/')||raw.split('/').length>2)return ''
@@ -288,7 +288,7 @@ function savedModel(r:Run){
  if(raw.includes('/')&&!/^[\p{L}\p{N}][\p{L}\p{N}._-]*\//u.test(raw))return ''
  return /^[\p{L}\p{N}][\p{L}\p{N} ·.+_()-]*(?::[\w.-]+)?$/u.test(id)&&!/^unnamed model$/i.test(id)?id:''
 }
-async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
+async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean,publicName:string){
  const existing=submitted(r.id)
  if(!packLength(r.pack)||r.imported||r.archive||!r.settings||r.mode.kind==='archive'||submitting(r.id)||
     (r.settings.start??0)!==0||(r.settings.end??packLength(r.pack)-1)!==packLength(r.pack)-1)
@@ -321,9 +321,9 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
     rows.some((x,i)=>['idx','rep','status','tokens','elapsed_ms','answerHash'].some(k=>x[k]!==baseRows[i]?.[k])))throw Error(t('기존 기록과 일치하지 않습니다.','Original result mismatch.'))
  }else{
   const app=r.app?.trim().replace(/^v/,'')
-  const name=savedModel(r)
+  const name=publicName
   if(!name||!app||!/^\d+\.\d+\.\d+$/.test(app))throw Error(t('저장된 모델 ID 또는 앱 버전을 확인할 수 없어 공개하지 않았습니다.','Saved model ID or app version unavailable. Nothing was published.'))
-  const quant=name.match(/(?:^|[ ·._-])((?:NV|MX)?FP[48]|BF16|FP16|INT[48]|I?Q[1-8](?:_(?:K(?:_[SML])?|[01]|XXS|XS|S|M|L|NL))?)(?=$|[ ·.-])/i)?.[1]?.toUpperCase()
+  const quant=savedModel(r).match(/(?:^|[ ·._-])((?:NV|MX)?FP[48]|BF16|FP16|INT[48]|I?Q[1-8](?:_(?:K(?:_[SML])?|[01]|XXS|XS|S|M|L|NL))?)(?=$|[ ·.-])/i)?.[1]?.toUpperCase()
   if(r.settings.execution==='independent'&&!r.settings.lanes)throw Error(t('독립 실행 수가 남아 있지 않습니다.','Independent lane count unavailable.'))
   const snapshot=r.environment
   const profile=snapshot?rankingProfile(visibleProfile({...snapshot,name,quant:snapshot.quant||quant}),privateSystem()):{name,quant}
@@ -340,8 +340,7 @@ async function savedReport(r:Run,login:string,include:boolean,live:()=>boolean){
   if(matched.length)throw Error(t('이미 등록된 기록입니다.','Already submitted.'))
  }
  const attachment=include?await legacyAnswers(report.rows,texts,r.pack):null
- const encoded=await compress(report)
- return {user:login,header:report.header,model:(report.header.profile as PublicProfile).name,stats,encoded,prior,attachment,gist:''}
+ return {user:login,report,header:report.header,model:(report.header.profile as PublicProfile).name,stats,prior,attachment,gist:''}
 }
 type SavedReport=Awaited<ReturnType<typeof savedReport>>
 async function publishSaved(r:Run,j:SavedReport){
@@ -359,13 +358,13 @@ async function publishSaved(r:Run,j:SavedReport){
    localStorage.setItem(receipt+r.id,JSON.stringify({...submitted(r.id),issue,name:j.model,answers:j.attachment?.count,gist,sha,login:j.user}))
    return issue
   }
+  requireModelName(j.model)
+  const {data,sha,size}=await compress(j.report)
   if(!j.gist){
-   requireModelName(j.model)
    const g=await gh('begin',{data:JSON.stringify(j.header)})
    if(g.user!==j.user)throw Error('GitHub account changed')
    j.gist=g.gist
   }
-  const {data,sha,size}=j.encoded
   const issue=await gh('finish',{gist:j.gist,data,sha,extra})
   localStorage.setItem(receipt+r.id,JSON.stringify({issue,size,name:j.model,gist:j.gist,sha,login:j.user,sentAt:Date.now()}))
   return issue
@@ -374,7 +373,7 @@ async function publishSaved(r:Run,j:SavedReport){
 export async function connectedAccount():Promise<string>{
  try{return (await gh('account'))||''}catch{return ''}
 }
-export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
+export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean,draftName?:string){
  const receiptAtOpen=submitted(r.id)
  const include=shareAnswers??(!receiptAtOpen&&prefs().answers)
  const manage=receiptAtOpen&&!include
@@ -387,17 +386,22 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
  const done=()=>{if(live()){d.close();next?.()}}
  no.onclick=close.onclick=done
  d.oncancel=e=>{e.preventDefault();if(!close.disabled)done()}
+ const initialName=r.publicName||savedModel(r)
+ let nameInput:HTMLInputElement|undefined
  if(!receiptAtOpen){
+  notice.insertAdjacentHTML('beforebegin',rankingNameField(draftName??initialName))
+  nameInput=root.querySelector<HTMLInputElement>('.publicName')!
+  nameInput.placeholder=initialName||t('공개할 모델 이름 입력','Enter a public model name')
   const label=document.createElement('label'),toggle=document.createElement('input')
   label.className='check'
   toggle.type='checkbox'
   toggle.checked=include
-  toggle.onchange=()=>confirmWorldRun(r,next,toggle.checked)
+  toggle.onchange=()=>confirmWorldRun(r,next,toggle.checked,nameInput?.value)
   label.append(toggle,t('최종 답변 공개 · 추론 및 GPQA 답변 제외','Publish final answers · excludes reasoning and GPQA'))
   notice.before(label)
  }
  no.focus()
- identity.textContent=packName(r.pack)+' · '+(savedModel(r)||r.label)
+ identity.textContent=packName(r.pack)+' · '+(receiptAtOpen?.name||r.label)
  const withdraw=manage&&!receiptAtOpen.closed
  notice.textContent=manage?(withdraw?t('이 기록만 순위에서 내립니다. 로컬 기록과 공개 Gist는 남습니다.','Withdraw only this submission. Local records and the public Gist remain.'):t('기존 공개 내용을 그대로 복원합니다.','Restore the original submission.')):
   include?t('최종 답변도 GitHub에 공개되며 변경 이력에 남습니다. 추론과 GPQA 답변은 제외합니다.','Final answers persist in GitHub history. Reasoning and GPQA answers are excluded.'):
@@ -424,10 +428,14 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
     if(!ref||ref.issue!==receiptAtOpen.issue||!!ref.closed!==!!receiptAtOpen.closed||ref.closed&&!ref.canRestore)throw Error(t('등록 상태가 바뀌었거나 변경 권한이 없습니다.','Submission changed or unavailable.'))
     identity.textContent+=' · #'+ref.issue
    }else{
-    prepared=await savedReport(r,login,include,live)
+    if(!initialName&&nameInput){
+     try{publicModelName(nameInput.value)}catch(e){fail(e);yes.disabled=false;return}
+    }
+    prepared=await savedReport(r,login,include,live,initialName||nameInput?.value.trim()||'')
     if(!live())return
     const {model,stats,attachment}=prepared
-    identity.textContent=packName(r.pack)+' · '+model+' · '+stats.correct+' / '+packLength(r.pack)
+    identity.textContent=packName(r.pack)+' · '+(prepared.prior?model:r.label)+' · '+stats.correct+' / '+packLength(r.pack)
+    if(prepared.prior&&nameInput)nameInput.parentElement!.hidden=true
     if(!prepared.prior){
      const profile=prepared.header.profile as Record<string,unknown>
      if(profile.hardware)notice.textContent+=' '+t('측정 때 기록한 시스템 정보도 공개합니다. CPU, RAM, GPU 메모리와 드라이버 정보가 포함될 수 있습니다.','The recorded system details may include CPU, RAM, GPU memory and driver information.')
@@ -452,6 +460,17 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
  yes.onclick=async()=>{
   if(yes.disabled||!live())return
   if(!login){void prepare(true);return}
+  if(!manage&&!prepared){void prepare();return}
+  if(prepared&&!prepared.prior&&nameInput){
+   try{
+    const value=nameInput.value.trim()||initialName
+    const name=value===initialName&&initialName?initialName:publicModelName(value)
+    prepared.model=name
+    Object.assign(prepared.header.profile,{name})
+    nameInput.value=name
+    nameInput.disabled=true
+   }catch(e){fail(e);nameInput.focus();return}
+  }
   const toggle=root.querySelector<HTMLInputElement>('input[type=checkbox]')
   if(toggle)toggle.disabled=true
   yes.disabled=no.disabled=close.disabled=true
@@ -462,7 +481,12 @@ export function confirmWorldRun(r:Run,next?:()=>void,shareAnswers?:boolean){
    else throw Error('Missing submission')
    toast(withdraw?t('내리기 완료 · 다음 집계에 반영됩니다.','Withdrawn. Rankings will refresh shortly.'):t('등록 완료 · 다음 집계에 반영됩니다.','Submitted. Rankings will refresh shortly.'))
    done()
-  }catch(e){fail(e);if(toggle)toggle.disabled=false;yes.disabled=no.disabled=close.disabled=false}
+  }catch(e){
+   fail(e)
+   if(toggle)toggle.disabled=!!prepared?.gist
+   if(nameInput)nameInput.disabled=!!prepared?.gist
+   yes.disabled=no.disabled=close.disabled=false
+  }
  }
  void prepare()
 }

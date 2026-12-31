@@ -1,6 +1,7 @@
 import {invoke} from '@tauri-apps/api/core'
 import {dialog,modal,t,esc as h,icon,toast} from './ui'
 import {signIn,connectedAccount,privateSystem} from './community'
+import {rankingNameField,publicModelName} from './profiles'
 import {modelPlaces,environmentPreview} from './community/rank.mjs'
 import {Result,good,rate,summary,recordedSettings,tasks,menu,removePerformance} from './performanceRun'
 
@@ -14,7 +15,7 @@ function describe(r:Result){
  const gpus=typeof w.gpu==='string'?w.gpu.split(' + ').map((v:string)=>v.split(' · ')):[]
  const driver=[...new Set(gpus.map((g:string[])=>g[2]).filter(Boolean))]
  const row:Public={suite:r.suite,date:new Date(r.created).toLocaleDateString('sv-SE'),seed:r.plan.seed,
-  model:label(p.name&&p.name!=='Unnamed model'?p.name:r.model),quant:label(p.quant),
+  model:r.publicName||label(p.name&&p.name!=='Unnamed model'?p.name:r.model),quant:label(p.quant),
   bpw:p.bpw?Number(Number(p.bpw).toFixed(2)):null,GB:p.sizeBytes?Number((p.sizeBytes/1e9).toFixed(2)):null,
   gpu:label(gpus.map((g:string[])=>g.slice(0,2).join(' · ')).join(' + ')),driver:label(driver.join(' + ')),cpu:label(w.cpu||p.cpu),os:label(w.os||p.os),
   ram:label([ram&&Math.round(ram/(ram>100000?1073741824:1))+' GB',(m?.speed||w.speed)&&'RAM '+(m?.speed||w.speed)+' MT-s'].filter(Boolean).join(' ')),
@@ -67,7 +68,6 @@ function submission(row:Public){
 function unavailable(r:Result,v:Public){
  if(r.state!=='done'||r.rows.length!==r.plan.keys.length||!r.rows.length||!r.rows.every(good))
   return t('선택한 측정을 모두 완료해야 합니다.','Complete all selected measurements first.')
- if(v.model==='—')return t('공개할 모델 이름을 확인할 수 없습니다.','The model name is unavailable.')
  if(r.suite!=='truth-performance-v1'||!Number.isInteger(r.plan.seed)||r.plan.seed<0||r.plan.seed>4294967295||
    (r.plan.custom&&(r.plan.custom.seed!==r.plan.seed||!['default','none','minimal','low','medium','high','xhigh','max'].includes(v.effort)))||r.rows.some(x=>
    !menu.includes(x.key)||x.key==='sustain'||(x.key in tasks&&x.prompt!==tasks[x.key as keyof typeof tasks][2])||
@@ -184,7 +184,7 @@ export class PerformanceRanks {
 export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=>void){
  const v=r&&describe(r)
  const title=del?t('성능 기록 삭제','Delete measurement'):r?t('월드 랭킹','World rankings'):t('내 공개 기록','My public results')
- dialog(title,'<div class="padded stack pfManage">'+(v?'<strong>'+label(v)+'</strong>':'')+
+ dialog(title,'<div class="padded stack pfManage">'+(v?'<strong id="pfIdentity">'+h(r?.label)+'</strong>':'')+
   (del?'<label class="check"><input type="checkbox" id="pfLocal" checked>'+t('이 PC에서 삭제','Delete from this PC')+'</label><label class="check"><input type="checkbox" id="pfRemote">'+t('월드 랭킹에서도 내리기','Withdraw from world rankings')+'</label>':'')+
   '<div id="pfRemoteBox" class="stack" hidden><small id="pfUser"></small><div class="stack" id="pfEntries"></div><div id="pfFeedback" role="status"></div></div>'+
   '<div class="row end"><button id="pfCancel">'+t('취소','Cancel')+'</button><button class="primary" id="pfApply"></button></div></div>','small')
@@ -194,6 +194,7 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
  const live=()=>root.isConnected&&d.open
  let login='',match:Entry|undefined,mode='',working=false,checking=false
  let preview:Public|undefined
+ let draftName:string|undefined
  function sync(){
   const useRemote=!del||remote.checked
   root.hidden=!useRemote
@@ -233,6 +234,7 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
     return
    }
    match=matchEntry(all,r,v)
+   if(match)el('Identity').textContent=[r.label,match.row.model].join(' · ')
    if(match&&match.number>=0){
     if(del){mode='remove';box.innerHTML='<small>'+notice()+'</small>'}
     else confirmRemoval(match)
@@ -248,6 +250,9 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
     mode='publish'
     preview=submission(v)
     box.innerHTML='<p>'+t('이 기록을 월드 랭킹에 등록할까요?','Publish this result to world rankings?')+'</p><small>'+(privateSystem()?t('GitHub에 모델, 측정 수치와 샘플링 설정을 공개합니다. 시스템 정보와 답변 원문은 제외합니다.','Only the model, metrics and sampling settings will be published on GitHub. System details and answers are excluded.'):t('GitHub에 측정 수치, 장비, 엔진과 실행 설정을 공개합니다. 답변, 추론 원문, 키, 파일 경로는 제외합니다.','Metrics, hardware, engine and settings will be public on GitHub. Answers, reasoning, keys and paths stay private.'))+'</small>'
+    box.insertAdjacentHTML('beforeend',rankingNameField(draftName??(preview.model==='—'?'':preview.model)))
+    const input=box.querySelector<HTMLInputElement>('.publicName')!
+    input.placeholder=preview.model==='—'?t('공개할 모델 이름 입력','Enter a public name'):preview.model
     box.insertAdjacentHTML('beforeend','<small class="rankPreview">'+t('공개할 주요 환경 · ','Environment summary · ')+h(environmentPreview(preview,t))+'</small>')
    }
   }catch(e){if(live()){mode='retry';out.textContent=String(e)}}
@@ -262,6 +267,14 @@ export function manage(r:Result|undefined,del:boolean,refresh:(removed:boolean)=
   if(working||checking||yes.disabled)return
   const useRemote=!del||remote.checked,erase=del&&local.checked
   if(useRemote&&(mode==='connect'||mode==='retry')){void prepare(mode==='connect');return}
+  if(useRemote&&mode==='publish'&&preview){
+   const input=box.querySelector<HTMLInputElement>('.publicName')!
+   draftName=input.value.trim()
+   try{preview.model=publicModelName(draftName||String(v?.model||''))}
+   catch(e){out.textContent=String(e);input.focus();return}
+   input.value=preview.model
+   input.disabled=true
+  }
   working=true;sync()
   if(useRemote)out.textContent=mode==='remove'?t('내리는 중…','Withdrawing…'):t('등록 중…','Publishing…')
   try{
