@@ -82,7 +82,7 @@ A stream stops on an exact repeating suffix within reasoning or answer text (at 
 
 Truth 200 and Truth Performance share the ranking browser. The default Performance view shows each model’s best result for the selected metric. Select individual runs for side-by-side metrics. Missing measurements are unranked.
 
-The Windows model picker reads local inference process names and listening ports, then requests /v1/models on loopback without credentials. Manual entry remains available. Saved server addresses and model IDs are shared across projects on this PC. API keys are not saved. Only incomplete runs owned by the current project can resume. Opening the run library creates a read-only comparison.
+The Windows model picker reads local inference process names and listening ports, then requests /v1/models on loopback without credentials. Manual entry remains available. Saved server addresses and model IDs are shared across projects on this PC. You can opt in to store an API key in the operating system’s key store for a specific profile and server address. The profile list stores only a flag. Deleting the profile also removes its saved key. Only incomplete runs owned by the current project can resume. Opening the run library creates a read-only comparison.
 
 ## Truth Performance · 랭킹 등록
 

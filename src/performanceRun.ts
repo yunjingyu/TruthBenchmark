@@ -1,5 +1,6 @@
 import {Channel,invoke} from '@tauri-apps/api/core'
 import {t} from './ui'
+import type {ApiKey} from './profiles'
 import type {Settings} from './domain'
 
 export const tasks={
@@ -14,7 +15,7 @@ export const title=(k:string)=>{
  const f=tasks[k as keyof typeof tasks]
  return f?t(f[1],f[0]):k==='sustain'?t('지속 성능','Sustained'):k[0]==='p'?k.slice(1)+'K':k.slice(1)+t('개','×')
 }
-export type Endpoint={profileId?:string,model:string,label:string,publicName?:string,key:string,url:string}
+export type Endpoint={profileId?:string,model:string,label:string,publicName?:string,key:ApiKey,url:string}
 export type Plan={keys:string[],seed:number,fixedSeed?:boolean,uniformTemperature?:boolean,custom?:Settings,minutes:number}
 export type Point={ms:number,n?:number,speed?:number,chars:number}
 export type Reply={

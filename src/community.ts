@@ -5,7 +5,7 @@ import {history as performanceHistory} from './performanceRun'
 import './community/performance.css'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
-import {baseURL,publicModelName,rankingNameField} from './profiles'
+import {type ApiKey,baseURL,publicModelName,rankingNameField} from './profiles'
 import {version} from '../package.json'
 import type {Run,Pack,Line,Mode,Attempt,Detail} from './domain'
 import {$,ko,t,icon,dialog,esc,toast,modal} from './ui'
@@ -43,7 +43,7 @@ async function reserve(id:string){
  if(current&&r.user===current.user)localStorage.setItem(job+id,JSON.stringify({...current,gist:r.gist,online:!current.finished&&!current.offline,msg:''}))
 }
 const discoveries=new Map<string,Promise<{profile:Record<string,any>}>>()
-function discover(server:string,url:string,model:string,key:string,fingerprint:boolean){
+function discover(server:string,url:string,model:string,key:ApiKey,fingerprint:boolean){
  const id=JSON.stringify([server,model,key,fingerprint])
  let req=discoveries.get(id)
  if(!req){
@@ -57,7 +57,7 @@ export function pendingCommunityRun(id:string){
  return !!entry&&!entry.finished&&prefs().enabled
 }
 
-export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey=''){
+export async function beginCommunity(pack:Pack,line:Line,url:string,resume:boolean,mode:Mode,lanes:number,apiKey:ApiKey=''){
  const c=prefs(),r=line.run
  if(!packLength(pack.hash)||!r.settings||r.imported||r.archive||read(receipt+r.id))return
  const ticket=epoch,key=job+r.id

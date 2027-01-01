@@ -3,9 +3,40 @@ import {type Line,type Mode,resumeCount,loopbackEndpoint} from './domain'
 import {$,dialog,esc,icon,opt,t,toast} from './ui'
 import './profiles.css'
 
-// The only persistent fields are the display information and a clean base URL.
-// Keys typed for model discovery or for a run never enter this data structure.
-export type Profile={id:string,url:string,model:string,label:string,publicName?:string}
+// Only the presence of an OS credential is stored in the shared profile book.
+export type Profile={id:string,url:string,model:string,label:string,publicName?:string,hasKey?:boolean}
+export type ApiKey=string|{profileId:string}
+export function apiKey(input:string,p?:Profile):ApiKey{
+ return input.trim()||(p?.hasKey?{profileId:p.id}:'')
+}
+export function keyOptions(){
+ return `<div class="row keyOptions"><label class="check"><input type="checkbox" class="storeKey">${t('이 기기에 API 키 저장','Save API key on this device')}</label>
+ <button class="tiny bare forgetKey" type="button" hidden>${t('저장된 키 삭제','Forget saved key')}</button></div>`
+}
+export function bindKeyOptions(root:ParentNode,input:HTMLInputElement,project:string,feedback:(msg:string)=>void){
+ const check=root.querySelector<HTMLInputElement>('.storeKey')!,forget=root.querySelector<HTMLButtonElement>('.forgetKey')!
+ let selected:Profile|undefined
+ const show=(p?:Profile)=>{
+  selected=p
+  check.checked=false
+  forget.hidden=!p?.hasKey
+  input.placeholder=p?.hasKey?t('저장된 키 사용','Using saved key'):t('선택','Optional')
+ }
+ forget.onclick=async()=>{
+  const p=selected
+  if(!p?.hasKey||forget.disabled)return
+  forget.disabled=true
+  try{
+   await changeKey(project,p)
+   if(selected===p&&input.isConnected){
+    input.value='';show(p)
+    feedback(t('저장된 키를 삭제했습니다.','Saved key removed.'))
+   }
+  }catch(e){if(input.isConnected)feedback(String(e))}
+  finally{forget.disabled=false}
+ }
+ return {show,check}
+}
 type Book={profiles:Profile[],seen:string[],links:Record<string,string>}
 const locationKey=(project:string)=>'truth:profiles:v1:'+project
 export function removeProjectProfiles(project:string){
@@ -100,7 +131,7 @@ function clean(p:Profile):Profile{
  if(!model||!p.id||[model,label].some(x=>/[\u0000-\u001f\u007f]|:\/\//.test(x)||sensitive.test(x))){
   throw Error(t('모델 ID와 표시 이름을 확인하세요.','Check the model ID and display name.'))
  }
- return {id:p.id,url,model,label,publicName:p.publicName?.trim()?publicModelName(p.publicName):undefined}
+ return {id:p.id,url,model,label,publicName:p.publicName?.trim()?publicModelName(p.publicName):undefined,hasKey:p.hasKey===true||undefined}
 }
 
 function read(project:string):Book{
@@ -128,6 +159,22 @@ function write(project:string,book:Book){
 }
 const same=(a:Profile,b:Profile)=>a.url===b.url&&a.model===b.model&&a.label===b.label&&a.publicName===b.publicName
 
+export async function changeKey(project:string,p:Profile,key?:string){
+ if(key!==undefined&&!key.trim())throw Error(t('저장할 API 키를 입력하세요.','Enter an API key to save.'))
+ const match=(book:Book)=>{
+  const found=book.profiles.find(v=>v.id===p.id&&v.url===p.url&&v.model===p.model)
+  if(!found)throw Error(t('연결이 변경됐습니다. 다시 선택하세요.','Connection changed. Reselect the profile.'))
+  return found
+ }
+ match(read(project))
+ const args={url:p.url,profileId:p.id}
+ if(key===undefined)await invoke('forget_api_key',args)
+ else await invoke('save_api_key',{...args,key:key.trim()})
+ const book=read(project)
+ match(book).hasKey=p.hasKey=key===undefined?undefined:true
+ write(project,book)
+}
+
 export function linkedProfiles(){
  const ids=new Set<string>()
  for(const key of Object.keys(localStorage).filter(k=>k.startsWith('truth:profiles:v1:'))){
@@ -136,11 +183,16 @@ export function linkedProfiles(){
  }
  return ids
 }
-export function removeUnusedProfiles(project:string,selection:Profile[]){
- const book=read(project),links=linkedProfiles()
+export async function removeUnusedProfiles(project:string,selection:Profile[]){
+ let book=read(project)
+ const links=linkedProfiles()
  const ids=new Set(selection.map(p=>p.id))
- if(selection.some(p=>links.has(p.id)||!book.profiles.some(v=>v.id===p.id&&same(v,p))))
+ if(selection.some(p=>links.has(p.id)||!book.profiles.some(v=>v.id===p.id&&same(v,p)&&v.hasKey===p.hasKey)))
   throw Error(t('프로필이 변경되었거나 프로젝트에 연결되어 있습니다. 설정을 다시 열어 주세요.','A profile changed or is linked to a project. Reopen settings.'))
+ for(const p of selection)if(p.hasKey)await changeKey(project,p)
+ book=read(project)
+ const active=linkedProfiles()
+ if(book.profiles.some(p=>ids.has(p.id)&&(p.hasKey||active.has(p.id))))throw Error(t('프로필을 다시 확인하세요.','Check the profiles again.'))
  book.profiles=book.profiles.filter(p=>!ids.has(p.id))
  write(project,book)
 }
@@ -182,6 +234,10 @@ export function saveProfile(project:string,values:Omit<Profile,'id'>,id?:string,
  const match=book.profiles.find(v=>same(v,p)&&v.id!==id)
  if(match&&id)throw Error(t('동일한 프로필이 있습니다.','This profile already exists.'))
  if(ix>=0){
+  if(book.profiles[ix].hasKey){
+   if(book.profiles[ix].url!==p.url)throw Error(t('주소를 변경하려면 먼저 저장된 키를 삭제하거나 새 프로필을 추가하세요.','Forget the saved key before changing the address, or add a new profile.'))
+   p.hasKey=true
+  }
   if(book.profiles[ix].model!==p.model&&linkedProfiles().has(p.id))
    throw Error(t('연결된 모델 ID는 변경할 수 없습니다. 새 프로필을 추가하세요.','The model ID is linked to a run. Add a new profile instead.'))
   book.profiles[ix]=p
@@ -208,7 +264,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   ${back?'<div><button type="button" id="backToRun" class="tiny bare">'+icon('ArrowLeft',15)+t('서버 연결 · 실행','Connect & run')+'</button></div>':''}
   ${ordered.length?`<div class="flow"><strong>${t('이 프로젝트의 모델','Project models')}</strong><small>${pending.length?t('이어서 실행할 때 적용','Used when resuming'):''}</small></div>
    <div id="profileBindings"></div>`:''}
-  <div class="flow"><span class="note">${t('서버는 모든 프로젝트에서 공유합니다. API 키는 저장하지 않습니다.','Servers are shared across projects. API keys are never stored.')}</span>
+  <div class="flow"><span class="note">${t('서버는 모든 프로젝트에서 공유합니다. 선택한 키는 이 기기의 보관함에만 저장됩니다.','Profiles are shared across projects. Saved keys stay in this device’s key store.')}</span>
    <button class="tiny" id="profileNew">${icon('Plus',15)}${t('새 프로필','New profile')}</button></div>
   <div id="profileList"></div>
   <form id="profileEdit" class="box stack">
@@ -221,10 +277,11 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
    </div>
    ${rankingNameField()}
    ${localApiPicker()}
-   <div class="flow"><label class="grow">${t('모델 조회용 API 키 · 선택','API key for discovery · optional')}<input type="password" autocomplete="off" id="profileKey"></label>
+   <div class="flow"><label class="grow">${t('API 키 · 선택','API key · optional')}<input type="password" autocomplete="off" id="profileKey"></label>
     <button id="profileFind" type="button">${icon('RefreshCw',15)}${t('모델 조회','Models')}</button></div>
+   ${keyOptions()}
    <div class="flow"><span id="profileStatus" class="hint" role="status"></span><button class="primary" type="submit">${icon('Check',15)}${t('저장','Save')}</button></div>
-   <div id="profileConfirm" hidden><div class="flow"><span>${t('모든 프로젝트에서 이 서버를 삭제할까요? 실행 기록은 유지됩니다.','Remove this server from all projects? Existing runs will be kept.')}</span>
+   <div id="profileConfirm" hidden><div class="flow"><span>${t('모든 프로젝트에서 이 서버와 저장된 키를 삭제할까요? 실행 기록은 유지됩니다.','Remove this server and its saved key from all projects? Existing runs will be kept.')}</span>
     <div class="row"><button type="button" id="profileKeep" class="tiny bare">${t('취소','Cancel')}</button><button type="button" id="profileRemove" class="tiny danger">${t('삭제','Remove')}</button></div></div></div>
   </form>
  </section>`)
@@ -285,7 +342,7 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
     check.disabled=true
     feedback(t('연결 중…','Connecting…'))
     try{
-     const ids=await invoke<string[]>('models',{url:profile.url,key:token.value.trim()})
+     const ids=await invoke<string[]>('models',{url:profile.url,key:apiKey(token.value,profile)})
      if(v!==version||!row.isConnected)return
      const ok=ids.includes(line.run.model)
      save.disabled=!ok
@@ -304,10 +361,11 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
   }
  }
  const message=(text:unknown,error=false)=>{status.classList.toggle('errorMsg',error);status.textContent=String(text)}
+ const keys=bindKeyOptions($('#profileEdit'),key,projectId,message)
  const invalidate=()=>{query++;key.value='';find.disabled=false;choicesForModel();message('')}
  key.oninput=()=>{query++;find.disabled=false;choicesForModel();message('')}
  function edit(p?:Profile){
-  invalidate();selected=p?.id
+  invalidate();selected=p?.id;keys.show(p)
   target.value=''
   $('#profileHeading').textContent=p?t('프로필 편집','Edit profile'):t('프로필 추가','Add profile')
   $('#profileDelete').hidden=!p;ask.hidden=true
@@ -330,37 +388,46 @@ export function manageProfiles(project?:string,lines:Line[]=[],mode?:Mode,curren
  $('#profileNew').onclick=()=>newFor()
  $('#profileDelete').onclick=()=>{ask.hidden=false}
  $('#profileKeep').onclick=()=>{ask.hidden=true}
- $('#profileRemove').onclick=()=>{
+ $('#profileRemove').onclick=async()=>{
+  holder.inert=true
   try{
    if(selected&&active(selected))throw Error(t('실행 중인 서버는 삭제할 수 없습니다.','Cannot remove an active server.'))
+   const removing=selected,p=profiles.find(x=>x.id===removing)
+   if(p?.hasKey)await changeKey(projectId,p)
    const book=read(projectId)
-   book.profiles=book.profiles.filter(p=>p.id!==selected)
-   for(const id of Object.keys(book.links))if(book.links[id]===selected)delete book.links[id]
+   book.profiles=book.profiles.filter(p=>p.id!==removing)
+   for(const id of Object.keys(book.links))if(book.links[id]===removing)delete book.links[id]
    write(projectId,book);profiles=book.profiles;bindings();edit(profiles[0])
-  }catch(e){message(e,true)}
+  }catch(e){message(e,true)}finally{holder.inert=false}
  }
  const local=bindLocalApi(r=>{newFor();url.value=r.url;lastModel=model.value=r.model;label.value=r.model||r.app})
- url.oninput=()=>{local.value='';invalidate()}
+ url.oninput=()=>{local.value='';invalidate();keys.show(profiles.find(p=>p.id===selected&&p.url===url.value))}
  find.onclick=async()=>{
   const request=++query
   find.disabled=true;message(t('연결 중…','Connecting…'))
   try{
-   const ids=await invoke<string[]>('models',{url:baseURL(url.value),key:key.value.trim()})
+   const ids=await invoke<string[]>('models',{url:baseURL(url.value),key:apiKey(key.value,profiles.find(p=>p.id===selected&&p.url===baseURL(url.value)))})
    if(request!==query||!find.isConnected)return
    choicesForModel(ids)
    message(ids.length+t('개 모델',' models'))
   }catch(e){if(request===query)message(e,true)}
   finally{if(request===query)find.disabled=false}
  }
- $<HTMLFormElement>('#profileEdit').onsubmit=e=>{
+ $<HTMLFormElement>('#profileEdit').onsubmit=async e=>{
   e.preventDefault()
   try{
    if(selected&&active(selected))throw Error(t('실행 중인 서버는 변경할 수 없습니다.','Cannot edit an active server.'))
    const line=pending.find(l=>l.run.id===target.value)
    const p=saveProfile(projectId,{url:url.value,model:model.value,label:label.value,publicName:ranking.value},selected,line?{line,mode}:undefined)
+   if(keys.check.checked){
+    holder.inert=true
+    selected=p.id
+    await changeKey(projectId,p,key.value)
+    if(!key.isConnected)return
+   }
    profiles=projectProfiles(projectId);bindings();edit(p)
    message(line?t('연결 저장됨','Link saved')+' · '+line.run.label:t('저장했습니다.','Profile saved.'))
-  }catch(err){message(err,true)}
+  }catch(err){message(err,true)}finally{holder.inert=false}
  }
  if(back)$('#backToRun').onclick=back
  const holder=$('#projectProfiles')

@@ -29,6 +29,8 @@ mod modelmeta;
 #[path = "../src-tauri/src/pack.rs"]
 mod pack;
 mod platform;
+#[path = "../src-tauri/src/credentials.rs"]
+mod credentials;
 #[path = "../src-tauri/src/runner.rs"]
 mod runner;
 #[path = "../src-tauri/src/store.rs"]

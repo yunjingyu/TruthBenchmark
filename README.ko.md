@@ -38,9 +38,13 @@
 **GPU 한 장으로도 비교할 수 있어요.** 모델을 하나씩 실행한 뒤 저장된 기록을 함께 열면 됩니다. 서버가 여러 대라면 동시에 실행할 수 있습니다.
 
 
+## 1.6.6
+
+Truth Performance와 Truth Benchmark에서 API 키를 한 번 입력하고 **이 기기에 API 키 저장**을 선택한 뒤 연결을 저장하거나 측정을 시작하세요. **다시 측정**할 때는 입력란에 키를 표시하지 않고 저장된 프로필로 인증합니다. **저장된 키 삭제**로 지울 수 있습니다. Windows는 자격 증명 관리자, macOS는 키체인, Linux는 Secret Service(`secret-tool` 및 잠금 해제된 키 모음 필요)를 사용합니다. 결과·내보내기·랭킹에는 키를 포함하지 않습니다.
+
 ## 1.6.5
 
-Truth Performance에서 여러 서버와 모델의 연결을 다시 저장할 수 있습니다. **연결 저장**을 선택하면 **다시 측정**할 때 해당 주소와 모델을 불러옵니다. API 키는 저장하지 않습니다. 결과 카드의 **이름 변경**으로 랭킹 등록명을 유지하면서 로컬 관리명을 바꿀 수 있습니다. 비교할 때 **표시된 기록 전체 선택**으로 검색어와 상태 필터에 맞는 기록을 한 번에 선택하거나 해제할 수 있습니다.
+Truth Performance에서 여러 서버와 모델의 연결을 다시 저장할 수 있습니다. **연결 저장**을 선택하면 **다시 측정**할 때 해당 주소와 모델을 불러옵니다. 결과 카드의 **이름 변경**으로 랭킹 등록명을 유지하면서 로컬 관리명을 바꿀 수 있습니다. 비교할 때 **표시된 기록 전체 선택**으로 검색어와 상태 필터에 맞는 기록을 한 번에 선택하거나 해제할 수 있습니다.
 
 ## 1.6.4
 
@@ -88,7 +92,7 @@ OS·GPU·엔진을 선택하면 그 조건에 맞는 기록에서 모델 시리�
 
 ### macOS
 
-[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-macos-x64.dmg)
+[Apple Silicon (M series)](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.6/Truth-Benchmark-1.6.6-macos-arm64.dmg) · [Intel Mac](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.6/Truth-Benchmark-1.6.6-macos-x64.dmg)
 
 macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확인해 DMG를 고르세요. 디스크 이미지를 열고 Truth Benchmark를 응용 프로그램 폴더에 드래그하세요. 이 빌드는 임시 서명을 사용하며 Apple 공증을 받지 않았습니다. 처음 열 때 macOS가 실행을 제한할 수 있습니다.
 
@@ -96,11 +100,11 @@ macOS 12 이상에서 **이 Mac에 관하여**의 칩 또는 프로세서를 확
 
 ### Linux x64
 
-[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.5/Truth-Benchmark-1.6.5-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
+[Linux x64 실행 파일](https://github.com/yunjingyu/TruthBenchmark/releases/download/v1.6.6/Truth-Benchmark-1.6.6-linux-x64)을 내려받은 폴더에서 다음 두 명령을 실행하세요.
 
 ```sh
-chmod +x Truth-Benchmark-1.6.5-linux-x64
-./Truth-Benchmark-1.6.5-linux-x64
+chmod +x Truth-Benchmark-1.6.6-linux-x64
+./Truth-Benchmark-1.6.6-linux-x64
 ```
 
 앱은 내 컴퓨터에서 실행되고 화면은 브라우저에 열립니다. 로컬 서버까지 종료하려면 프로젝트 화면에서 **종료**를 누르세요.
@@ -138,7 +142,7 @@ curl.exe -fsSL "https://github.com/yunjingyu/TruthBenchmark/releases/latest/down
 
 <img src="assets/truth-200.svg" width="100%" alt="수학, 코딩, 과학 추론, 지시 이행 각 50문항">
 
-1. 프로젝트에 문제집을 지정합니다. **서버 연결 · 실행**에서 서버 주소와 모델 ID를 입력하고 연결을 확인한 뒤 저장합니다. API 키는 저장하지 않습니다.
+1. 프로젝트에 문제집을 지정합니다. **서버 연결 · 실행**에서 서버 주소와 모델 ID를 입력하고 연결을 확인한 뒤 저장합니다. API 키를 다시 쓰려면 **이 기기에 API 키 저장**을 선택합니다.
 2. **평가 방식**은 문항별 판정 기준입니다. Quick은 1회, Standard는 3회 중 2회 이상 정답, Custom은 반복 횟수와 통과 기준을 직접 정합니다.
 3. 서버별로 순차 실행과 병렬 실행을 선택합니다. 병렬 실행의 **동시 문항 수**는 기본 3개이며 변경할 수 있습니다. 같은 모델의 독립 벤치 3개를 시작하는 프리셋은 결과를 세 기록으로 나눕니다.
 4. 모델별 생성 속도는 `tok/s`로 표시합니다. 병렬 실행 시 모든 활성 요청의 속도를 알면 합계도 표시합니다. 오른쪽에서 문항 번호를 고정하면 새 출력이 와도 그 번호를 기준으로 모델별 답변과 판정을 비교할 수 있습니다. **실시간**을 눌러 진행 위치로 돌아갑니다.

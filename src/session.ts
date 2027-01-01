@@ -6,7 +6,7 @@ import { Channel,invoke } from '@tauri-apps/api/core'
 import { Board } from './board'
 import { Attempt, counted, Detail, Line, Mode, Run, Settings, group, resumeCount, runBounds, remaining, loopbackEndpoint, quick, standard } from './domain'
 import {$,dialog,esc,icon,modal,modeHelp,modeSelect,t,toast,verdict} from './ui'
-import {modelChoices,publicModelName,rankingNameField,bindLocalApi,localApiPicker,baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
+import {type ApiKey,apiKey,keyOptions,bindKeyOptions,changeKey,modelChoices,publicModelName,rankingNameField,bindLocalApi,localApiPicker,baseURL,boundProfile,isLocal,linkProfile,manageProfiles,profileOptions,projectProfiles,saveProfile,type Profile} from './profiles'
 
 import type {PackPolicy} from './domain'
 const cap=(r:PackPolicy,tokens=r.recommended_tokens)=>tokens*r.multiplier
@@ -14,7 +14,7 @@ export function packSettings(r:PackPolicy):Settings{
  return {max_tokens:cap(r),seed:1000,temperature:0,top_p:1,extra:{}}
 }
 type Execution=NonNullable<Settings['execution']>
-interface Connection {url:string,key:string,model:string,label:string,publicName?:string,run?:Line,reconnect?:boolean,profileId?:string,execution:Execution,concurrency:number,start:number,end:number,seed:number,settings:Settings}
+interface Connection {url:string,key:ApiKey,model:string,label:string,publicName?:string,run?:Line,reconnect?:boolean,profileId?:string,execution:Execution,concurrency:number,start:number,end:number,seed:number,settings:Settings}
 interface Job {connection:Connection;line:Line;idx?:number;id?:string;stop?:boolean;wake?:()=>void;state?:string}
 interface Queue {line:Line;connection:Connection;pending:number[];cursor:number;workers:Job[]}
 type Chunk=Pick<Attempt,'tokens'|'first_ms'|'prompt_tokens'|'decode_tps'|'prefill_tps'|'source'|'more'>&{text:string;reasoning:string;ms:number;live?:SlotSample|null}
@@ -475,6 +475,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  const mode:Mode=recipe?.mode??(resume||b.mode.kind!=='archive'?b.mode:quick)
  const saved=b.lines.map(l=>l.run).filter(r=>!!r.settings&&!r.archive&&!(r as Run&{imported?:boolean}).imported)
  const readers=new WeakMap<HTMLElement,()=>Settings>()
+ const saveConnections=new WeakMap<HTMLElement,()=>Promise<void>>()
  const sessionKey='tb-url:'+(project||'local')
  const lastUrl=loopbackEndpoint(sessionStorage.getItem(sessionKey)||'')||''
  let seq=0
@@ -564,7 +565,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   <div class="pair"><label>${t('모델 ID','Model ID')}<input class="model" required autocomplete="off" value="${esc(l?.run.model)}" ${l?'readonly':''} placeholder="model-id"></label><label>${t('프로젝트 관리명','Local display name')}<input class="label" value="${esc(l?.run.label)}" ${l?'readonly':''} placeholder="${t('모델 ID 사용','Use model ID')}"></label></div>
    ${rankingNameField(l?l.run.publicName:assigned?.publicName,!!l)}
   </details>
-  ${project?'<button type="button" class="saveProfile tiny">'+icon('Plus',14)+t('서버 저장 (키 제외)','Save server without key')+'</button>':''}
+  <div class="row">${keyOptions()}${project?'<button type="button" class="saveProfile tiny">'+icon('Plus',14)+t('서버 저장','Save server')+'</button>':''}</div>
   <div class="inference"></div>
   <div class="execution">
    <div class="execFields">
@@ -618,6 +619,8 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   const chooseModel=modelChoices(get('model'),get('model').closest<HTMLElement>('.pair')!)
   let previousModel=get('model').value
   const status=(message:unknown)=>{const out=get('status');out.hidden=false;out.textContent=String(message)}
+  const keys=bindKeyOptions(el,get('key'),project||'local',status)
+  const selected=()=>available().find(p=>p.id===selector?.value&&p.url===get('url').value.trim()&&p.model===get('model').value.trim())
   let query=0
   let catalog:ModelInfo[]=[]
   const applyInfo=()=>el.querySelector('.inference')!.dispatchEvent(new CustomEvent('modelInfo',{detail:catalog.find(m=>m.id===get('model').value.trim())}))
@@ -626,7 +629,7 @@ export function setup(session:Session,resume:boolean,focus?:Line){
    const task=++query
    if(manual)status(t('조회 중…','Connecting…'))
    try{
-    const found=await invoke<ModelInfo[]>('models',{url:baseURL(get('url').value),key:get('key').value,details:true})
+    const found=await invoke<ModelInfo[]>('models',{url:baseURL(get('url').value),key:apiKey(get('key').value,selected()),details:true})
     if(query!==task||!el.isConnected)return
     catalog=found
     const models=found.map(m=>m.id)
@@ -638,13 +641,13 @@ export function setup(session:Session,resume:boolean,focus?:Line){
   }
   const resetTarget=()=>{
    catalog=[];applyInfo()
-   query++;get('key').value='';get('status').hidden=true;chooseModel()
+   query++;get('key').value='';keys.show(selected());get('status').hidden=true;chooseModel()
    get('reconnect').checked=isLocal(get('url').value)
   }
   get('url').oninput=()=>{if(selector)selector.value='';resetTarget()}
-  get('label').oninput=()=>{if(selector)selector.value=''}
+  get('label').oninput=()=>{if(selector&&!selected()?.hasKey)selector.value=''}
   get('model').oninput=()=>{
-   if(selector)selector.value=''
+   if(selector?.value&&!selected()){selector.value='';keys.show()}
    if(!l&&get('model').value!==previousModel){
     if(get('label').value===previousModel)get('label').value=''
     get('publicName').value='';previousModel=get('model').value
@@ -667,15 +670,25 @@ export function setup(session:Session,resume:boolean,focus?:Line){
     resetTarget();sync();void lookup()
   },el,available(),id,l?.run.model)
   bind(assigned?.id)
-  if(project&&selector){
-   get('saveProfile').onclick=()=>{
-    try{
-     const saved=saveProfile(project,{url:get('url').value,model:get('model').value,label:get('label').value,publicName:get('publicName').value},undefined,l?{line:l,mode}:undefined)
-     profiles=projectProfiles(project)
-     bind(saved.id)
-     status(l?l.run.label+t('에 연결을 저장했습니다.',' · Link saved.'):t('프로필을 저장했습니다.','Profile saved.'))
-    }catch(e){status(e)}
+  const saveConnection=async()=>{
+   const existing=selected()
+   const saved=keys.check.checked&&existing?existing:saveProfile(project||'local',{url:get('url').value,model:get('model').value,label:get('label').value,publicName:get('publicName').value},undefined,l?{line:l,mode}:undefined)
+   if(keys.check.checked){
+    await changeKey(project||'local',saved,get('key').value)
+    if(existing&&l&&project)linkProfile(project,l,mode,saved.id)
+    if(!form.isConnected||!modal().open)return
+    get('key').value=''
    }
+   profiles=projectProfiles(project)
+   bind(saved.id)
+   keys.show(selected())
+   status(l?l.run.label+t('에 연결을 저장했습니다.',' · Link saved.'):t('프로필을 저장했습니다.','Profile saved.'))
+  }
+  saveConnections.set(el,saveConnection)
+  if(project&&selector)get('saveProfile').onclick=async()=>{
+   if(form.inert)return
+   form.inert=true
+   try{await saveConnection()}catch(e){status(e)}finally{form.inert=false}
   }
   resetTarget()
   void lookup()
@@ -694,10 +707,17 @@ export function setup(session:Session,resume:boolean,focus?:Line){
  form.oninput=sync;sync()
  form.onkeydown=e=>{if(e.key==='Enter'&&(e.target as HTMLElement).tagName==='INPUT')e.preventDefault()}
  form.onsubmit=async e=>{
-  e.preventDefault();const put=$<HTMLButtonElement>('#launch');put.disabled=true
+  e.preventDefault();if(form.inert)return
+  const put=$<HTMLButtonElement>('#launch');put.disabled=true
   try{
    const n=(s:string)=>Number(inp(s).value)
    if(n('need')>n('count')||n('count')>4294967295)throw Error(t('반복 횟수를 확인하세요.','Invalid attempt count.'))
+   for(const el of endpoints()){
+    if(el.classList.contains('skipped')||el.classList.contains('rangeDone')||!el.querySelector<HTMLInputElement>('.storeKey')?.checked)continue
+    form.inert=true
+    try{await saveConnections.get(el)!()}finally{form.inert=false}
+    if(!form.isConnected||!modal().open)return
+   }
    const conns=endpoints().flatMap<Connection>((el,i)=>{
     if(el.classList.contains('skipped'))return []
     if(bounds(el).start>bounds(el).end&&execution(el)!=='independent')throw Error(t('문항 범위를 확인하세요.','Invalid question range.'))
@@ -705,11 +725,12 @@ export function setup(session:Session,resume:boolean,focus?:Line){
     const val=(s:string)=>el.querySelector<HTMLInputElement>('.'+s)!.value.trim()
     const url=baseURL(val('url')),model=val('model'),reconnect=el.querySelector<HTMLInputElement>('.reconnect')!.checked
     if(pending[i]&&model!==pending[i].run.model)throw Error(t('기존 모델 ID와 다릅니다.','Model ID does not match the saved run.'))
-    const profileId=profiles.find(p=>p.id===el.querySelector<HTMLSelectElement>('.serverProfile')?.value)?.id
+    const profile=profiles.find(p=>p.id===el.querySelector<HTMLSelectElement>('.serverProfile')?.value&&p.url===url&&p.model===model)
+    const profileId=profile?.id
     const kind=execution(el)
     const settings=readers.get(el)!()
     const publicName=val('publicName')?publicModelName(val('publicName')):undefined
-    const base={url,publicName,key:val('key'),model,run:pending[i],reconnect,profileId,execution:kind,settings}
+    const base={url,publicName,key:apiKey(val('key'),profile),model,run:pending[i],reconnect,profileId,execution:kind,settings}
     return spans(el).map(span=>{
      const name=span.querySelector<HTMLInputElement>('.laneLabel')
      const label=name?name.value.trim()||name.placeholder:val('label')

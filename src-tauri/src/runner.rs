@@ -21,7 +21,7 @@ pub struct Config {
     pub retry_key: Option<String>,
     pub url: String,
     #[serde(default)]
-    pub key: String,
+    pub key: crate::credentials::ApiKey,
     pub model: String,
     pub max_tokens: u32,
     pub recommended_tokens: Option<u32>,
@@ -192,8 +192,9 @@ async fn checked(mut resp: Response) -> Result<Response, String> {
 }
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
-pub async fn models(url: String, key: String, details: Option<bool>) -> Result<Value, String> {
+pub async fn models(url: String, key: crate::credentials::ApiKey, details: Option<bool>) -> Result<Value, String> {
     let endpoint = endpoint(&url, "models")?;
+    let key = key.resolve(&url).await?;
     let req = auth(client(&endpoint)?.get(endpoint), &key);
     let resp = req
         .timeout(Duration::from_secs(30))
@@ -1010,9 +1011,10 @@ async fn run(
 ) -> Result<Output, String> {
     let (body, idle) = payload(&config, prompt, seed)?;
     let route = endpoint(&config.url, "chat/completions")?;
+    let key = config.key.resolve(&config.url).await?;
     let mut req = auth(
         client(&route)?.post(route),
-        &config.key,
+        &key,
     )
     .json(&body);
     if let Some(key) = config.retry_key {
@@ -1036,7 +1038,7 @@ async fn run(
         body["stream"] == true && slot_origin(response.url(), addr, rid)
     }) {
         let (tx, rx) = oneshot::channel();
-        let watch = watch_slots(response.url().clone(), addr, &config.key, &body, sent, rx, &stream);
+        let watch = watch_slots(response.url().clone(), addr, &key, &body, sent, rx, &stream);
         let read = read_completion(response, idle, start, &stream, Some(tx));
         tokio::pin!(read);
         tokio::select! {
@@ -1383,10 +1385,11 @@ mod tests {
     }
 }
 #[cfg_attr(not(target_os="linux"),tauri::command)]
-pub async fn performance_tokens(url:String,key:String,model:String,content:String)->Option<usize>{
+pub async fn performance_tokens(url:String,key:crate::credentials::ApiKey,model:String,content:String)->Option<usize>{
     let mut u=endpoint(&url,"models").ok()?;
     if u.path()!="/v1/models" {return None}
     u.set_path("/tokenize");
+    let key=key.resolve(&url).await.ok()?;
     let res=local_json(auth(client(&u).ok()?.post(u).timeout(Duration::from_secs(8)),&key)
         .json(&json!({"model":model,"content":content,"prompt":content,"parse_special":true}))).await?;
     res["count"].as_u64().map(|n|n as usize).or_else(||res["tokens"].as_array().map(Vec::len))

@@ -4,7 +4,7 @@ import {refreshUpdates} from './updates'
 import {LiveGauge} from './liveGauge'
 import {invoke} from '@tauri-apps/api/core'
 import type {Session} from './session'
-import {saveProfile,editLocalName,modelChoices,publicModelName,rankingNameField,localApiPicker,bindLocalApi,isLocal,baseURL,projectProfiles,linkedProfiles,removeUnusedProfiles} from './profiles'
+import {apiKey,keyOptions,bindKeyOptions,changeKey,saveProfile,editLocalName,modelChoices,publicModelName,rankingNameField,localApiPicker,bindLocalApi,isLocal,baseURL,projectProfiles,linkedProfiles,removeUnusedProfiles} from './profiles'
 import {ko,t,esc as h,dialog,modal,toast,icon,mark,workspaceTabs,opt} from './ui'
 import {renamePerformance,defaults,history,measure,menu,title,settings,rate,summary,good,tasks,type Result,type Plan,type Endpoint} from './performanceRun'
 import {single,compare,row,engineLabel} from './performanceView'
@@ -64,7 +64,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
  const controls=extraFields.map(k=>'<label>'+k+'<input type="number" step="any" id="pfx_'+k+'" value="'+(Number.isFinite(values[k])?values[k]:'')+'"></label>').join('')
  const thinking=values.chat_template_kwargs?.enable_thinking
  dialog(editOnly?t('측정 설정','Measurement settings'):'Truth Performance','<form class="padded pfconfig" id="pfsetup">'+(locked?'<strong>'+locked.map(x=>h(x.model)).join(' · ')+'</strong>':
- localApiPicker()+ '<details id="pfSaved" class="endpointFields"><summary></summary><div></div></details><details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" placeholder="Model ID"><button type="button" id="pfget">'+t('모델 조회','Models')+'</button></div><div class="pair"><label>'+t('프로젝트 관리명','Local display name')+'<input id="pflabel" placeholder="'+t('모델 ID 사용','Use model ID')+'"></label>'+rankingNameField()+'</div><div class="row"><button type="button" class="tiny" id="pfRename" hidden>'+t('프로필 이름 저장','Save profile names')+'</button><label class="check"><input type="checkbox" id="pfsave">'+t('연결 저장 · API 키 제외','Save connection · no API key')+'</label></div></details>')+
+ localApiPicker()+ '<details id="pfSaved" class="endpointFields"><summary></summary><div></div></details><details class="endpointFields" open><summary>'+t('연결 설정','Connection settings')+'</summary><div class="pair"><label>OpenAI API<input required id="pfurl" placeholder="http://localhost:8080/v1"></label><label>API Key<input type="password" autocomplete="off" id="pfkey"></label></div><div class="row"><input required class="grow" id="pfmodel" placeholder="Model ID"><button type="button" id="pfget">'+t('모델 조회','Models')+'</button></div><div class="pair"><label>'+t('프로젝트 관리명','Local display name')+'<input id="pflabel" placeholder="'+t('모델 ID 사용','Use model ID')+'"></label>'+rankingNameField()+'</div><div class="row"><button type="button" class="tiny" id="pfRename" hidden>'+t('프로필 이름 저장','Save profile names')+'</button><label class="check"><input type="checkbox" id="pfsave">'+t('연결 저장','Save connection')+'</label></div>'+keyOptions()+'</details>')+
  '<fieldset><legend>'+t('공식 측정 항목','Official tasks')+'</legend>'+['conv','struct','prose','chat'].map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('장문 프리필 · 목표 길이','Prefill target')+'<small id="pfctx"></small></legend>'+menu.filter(k=>/^p\d/.test(k)).map(check).join('')+'</fieldset>'+
  '<fieldset><legend>'+t('동시 요청 · 동일 대화','Concurrent requests')+'</legend>'+menu.filter(k=>/^c\d/.test(k)).map(check).join('')+'<input type="number" min="1" step="1" id="pfextra" class="smallnum" placeholder="N" value="'+(extras[0]?.slice(1)||'')+'"></fieldset>'+
@@ -90,8 +90,10 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
  if(!locked){
   const last=ps.find(x=>x.id===lastId)
   const remember=field('#pfsave')
+  const keys=bindKeyOptions(field('#pfsetup'),field('#pfkey'),id,msg=>field('#pferr').textContent=msg)
+  keys.check.onchange=()=>{if(keys.check.checked){remember.checked=true;rememberOverride=true}}
   let rememberOverride:boolean|undefined
-  remember.onchange=()=>{rememberOverride=remember.checked}
+  remember.onchange=()=>{rememberOverride=remember.checked;if(!remember.checked)keys.check.checked=false}
   function restoreRemember(url:string){
    remember.checked=!!url&&(rememberOverride??(isLocal(url)?localStorage.getItem(rememberLocal)!=='off':ps.some(x=>x.url===url)))
   }
@@ -157,16 +159,18 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
     if(!all)locals.forEach(i=>chosen.add(i))
     sync()
    }
-   remove.onclick=()=>{
+   remove.onclick=async()=>{
     if(!confirm){
      confirm=true
-     note.textContent=t('선택한 연결을 공용 목록과 최근 연결에서 삭제합니다. 측정 설정과 기록은 유지됩니다.','Remove selected connections from shared and recent lists. Settings and results are kept.')
+     note.textContent=t('선택한 연결과 저장된 키를 삭제합니다. 측정 설정과 기록은 유지됩니다.','Remove selected connections and their saved keys. Settings and results are kept.')
      remove.textContent=t('삭제 확인','Confirm removal')+' ('+chosen.size+')'
      return
     }
     try{
+     list.inert=true
      const selected=Array.from(chosen,i=>ps[i])
-     removeUnusedProfiles(id,selected)
+     await removeUnusedProfiles(id,selected)
+     if(!remove.isConnected)return
      if(last&&selected.includes(last)&&localStorage.getItem(lastProfile)===recent)localStorage.removeItem(lastProfile)
      const wasSelected=selected.some(p=>p.id===picker.value)
      ps.splice(0,ps.length,...ps.filter((_,i)=>!chosen.has(i)))
@@ -174,7 +178,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
      if(wasSelected)fill('','','')
      else if(selected.some(p=>p.url===field('#pfurl').value&&p.model===field('#pfmodel').value))remember.checked=false
      renderSaved()
-    }catch(err){note.textContent=String(err)}
+    }catch(err){note.textContent=String(err)}finally{list.inert=false}
    }
    sync()
   }
@@ -195,6 +199,7 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
   function fill(url:string,model:string,label:string,publicName?:string){
    ticket++
    field('#pfkey').value=''
+   keys.show(ps.find(p=>p.id===picker.value&&p.url===url&&p.model===model))
    field('#pfurl').value=url
    restoreRemember(url)
    previous=field('#pfmodel').value=model
@@ -211,12 +216,12 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
   }
   else if(saved)fill(saved.url,saved.model,saved.label,saved.publicName)
   else if(recentServer)fill(recentServer.url,recentServer.model,recentServer.label,recentServer.publicName)
-  field('#pfurl').oninput=()=>{ticket++;rename.hidden=true;restoreRemember(field('#pfurl').value);catalog=[];showContext();picker.value='';field('#pfkey').value='';chooseModel()}
+  field('#pfurl').oninput=()=>{ticket++;rename.hidden=true;restoreRemember(field('#pfurl').value);catalog=[];showContext();picker.value='';field('#pfkey').value='';keys.show();chooseModel()}
   field('#pfkey').oninput=()=>{ticket++;catalog=[];chooseModel();showContext()}
-  field('#pfmodel').oninput=()=>{showContext();if(field('#pfmodel').value!==previous){picker.value='';rename.hidden=true;field('#pflabel').value='';ranking.value='';previous=field('#pfmodel').value}}
+  field('#pfmodel').oninput=()=>{showContext();if(field('#pfmodel').value!==previous){if(picker.value)keys.show();picker.value='';rename.hidden=true;field('#pflabel').value='';ranking.value='';previous=field('#pfmodel').value}}
   field('#pfget').onclick=()=>void lookup(true)
   async function lookup(manual:boolean){
-   const task=++ticket;try{const found=await invoke<typeof catalog>('models',{url:baseURL(field('#pfurl').value),key:field('#pfkey').value,details:true});if(ticket!==task||!fields.isConnected)return
+   const task=++ticket;try{const found=await invoke<typeof catalog>('models',{url:baseURL(field('#pfurl').value),key:apiKey(field('#pfkey').value,ps.find(p=>p.id===picker.value&&p.url===baseURL(field('#pfurl').value))),details:true});if(ticket!==task||!fields.isConnected)return
     catalog=found
     const a=found.map(m=>m.id)
     chooseModel(a);showContext()
@@ -230,9 +235,15 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
  }
  return new Promise(resolve=>{
   let result:{plan:Plan,endpoints:Endpoint[]}|null=null
-  modal().addEventListener('close',()=>resolve(result),{once:true})
-  modal().querySelector<HTMLFormElement>('#pfsetup')!.onsubmit=ev=>{
+  const form=modal().querySelector<HTMLFormElement>('#pfsetup')!
+  modal().addEventListener('close',()=>{
+   const key=form.querySelector<HTMLInputElement>('#pfkey')
+   if(key)key.value=''
+   resolve(result)
+  },{once:true})
+  form.onsubmit=async ev=>{
    ev.preventDefault()
+   if(form.inert)return
    try{
     const onlySave=editOnly||(ev as SubmitEvent).submitter?.id==='pfSaveOptions'
     if(onlySave){
@@ -274,10 +285,17 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
       const remember=field('#pfsave').checked
       const selected=ps.find(p=>p.id===field('#pfsetup .serverProfile').value&&p.model===model&&p.url===url)
       const profile=remember?(selected??saveProfile(id,{model,label,url,publicName})):undefined
+      let key=apiKey(field('#pfkey').value,selected)
+      if(profile&&field('#pfsetup .storeKey').checked){
+       form.inert=true
+       await changeKey(id,profile,field('#pfkey').value)
+       if(!form.isConnected||!modal().open)return
+       key=apiKey('',profile)
+      }
       if(isLocal(url))localStorage.setItem(rememberLocal,remember?'on':'off')
       if(profile)localStorage.setItem(lastProfile,profile.id)
       recentServer=profile?undefined:{model,label,url,publicName}
-      if(!onlySave)endpoints.push({model,label,url,publicName,profileId:profile?.id,key:field('#pfkey').value.trim()})
+      if(!onlySave)endpoints.push({model,label,url,publicName,profileId:profile?.id,key})
      }else{
       recentServer=undefined
      }
@@ -286,7 +304,8 @@ function configure(s:Session,{locked,rememberRun=false,prior,editOnly=false}:Set
     if(onlySave)toast(t('측정 설정을 저장했습니다.','Measurement settings saved.'))
     else result={endpoints,plan}
     modal().close()
-   }catch(err){field('#pferr').textContent=String(err)}
+   }catch(err){if(form.isConnected)field('#pferr').textContent=String(err)}
+   finally{form.inert=false}
   }
  })
 }

@@ -814,7 +814,7 @@ fn add_files(p: &mut Value, a: &Value, root: &Path, perf:bool) {
 pub async fn community_discover(
     app: tauri::AppHandle,
     url: String,
-    key: String,
+    key: crate::credentials::ApiKey,
     model: String,
     fingerprint: bool,
 ) -> Result<Value, String> {
@@ -825,12 +825,13 @@ pub async fn community_discover(
 }
 
 #[cfg_attr(not(target_os="linux"),tauri::command)]
-pub async fn performance_discover(app:tauri::AppHandle,url:String,key:String,model:String)->Result<Value,String>{
+pub async fn performance_discover(app:tauri::AppHandle,url:String,key:crate::credentials::ApiKey,model:String)->Result<Value,String>{
     discover(app,url,key,model,true,false).await
 }
 
-async fn discover(app:tauri::AppHandle,url:String,key:String,model:String,perf:bool,fingerprint:bool)->Result<Value,String>{
+async fn discover(app:tauri::AppHandle,url:String,key:crate::credentials::ApiKey,model:String,perf:bool,fingerprint:bool)->Result<Value,String>{
     let endpoint = runner::endpoint(&url, "models")?;
+    let key = key.resolve(&url).await?;
     let local = local(&endpoint);
     #[cfg(not(target_os="macos"))]
     let (api, host) = tokio::join!(read_endpoint(endpoint.clone(), &key), async {
